@@ -7,6 +7,8 @@ use Illuminate\Database\Capsule\Manager as Capsule;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Application;
 use Illuminate\Support\Facades\Facade;
+use Illuminate\Translation\ArrayLoader;
+use Illuminate\Translation\Translator;
 use Ispgrid\NetworkMaps\Livewire\MapPage;
 use Ispgrid\NetworkMaps\Topology\CableCutInService;
 use Ispgrid\NetworkMaps\Topology\MapQuery;
@@ -309,4 +311,34 @@ it('finishes a fibre at a bare pole without leaving partial equipment on failure
     $cable = $this->store->saveCableWithPoleEnds($input);
     expect($this->database->table('network_map_places')->where('id', $cable['to_place_id'])->value('kind'))->toBe('end');
     expect($this->database->table('network_map_places')->where('id', $cable['to_place_id'])->value('mounted_on_id'))->toBe($pole['id']);
+});
+
+it('tells staff why a change was refused instead of failing the request', function () {
+    $app = new Application(dirname(__DIR__, 2));
+    $app->instance('db', $this->database->getDatabaseManager());
+    $app->instance('translator', new Translator(new ArrayLoader, 'en'));
+    $app->instance(TopologyStore::class, $this->store);
+    $app->instance(Gate::class, new class
+    {
+        public function authorize(string $ability, mixed $arguments = []): Response
+        {
+            return Response::allow();
+        }
+    });
+    Application::setInstance($app);
+    $component = new MapPage;
+    $input = ['kind' => 'pole', 'name' => 'Pole', 'latitude' => 25, 'longitude' => 81];
+
+    $saved = $component->savePlace($input);
+    expect($saved['error'])->toBeNull()->and($saved['result']['name'])->toBe('Pole');
+
+    $refused = $component->savePlace(['latitude' => 100] + $input);
+    expect($refused)->toBe(['result' => null, 'error' => 'Choose a valid map location.', 'stale' => false]);
+
+    $id = (int) $saved['result']['id'];
+    $component->savePlace(['name' => 'First edit'] + $input, $id, 1);
+    $conflict = $component->savePlace(['name' => 'Second edit'] + $input, $id, 1);
+    expect($conflict['stale'])->toBeTrue()
+        ->and($conflict['error'])->toContain('changed since you opened it')
+        ->and($this->database->table('network_map_places')->value('name'))->toBe('First edit');
 });
