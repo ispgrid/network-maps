@@ -1,6 +1,7 @@
 <?php
 
 use App\Support\Addons\CustomerTabs;
+use App\Support\Heroicons;
 use App\Support\Navigation\Navigation;
 use App\Support\Permissions;
 use Illuminate\Events\Dispatcher;
@@ -33,6 +34,10 @@ it('registers the authenticated map route and host permission boxes', function (
     Facade::setFacadeApplication($app);
 
     (new NetworkMapsServiceProvider($app))->boot();
+
+    // Core draws the menu on every page, and an icon it does not have breaks all of them.
+    $items = (new ReflectionProperty(Navigation::class, 'items'))->getValue($app->make(Navigation::class));
+    expect(Heroicons::has(collect($items)->flatten()->firstWhere('route', 'network-maps.index')->icon))->toBeTrue();
 
     $router->getRoutes()->refreshNameLookups();
     $route = $router->getRoutes()->getByName('network-maps.index');

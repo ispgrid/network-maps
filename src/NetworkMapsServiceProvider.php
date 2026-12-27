@@ -44,7 +44,7 @@ class NetworkMapsServiceProvider extends ServiceProvider
             group: 'addons',
             label: fn (): string => __('Network Maps'),
             route: 'network-maps.index',
-            icon: 'map',
+            icon: 'globe-alt',
             active: ['network-maps.*'],
             visible: fn (User $user): bool => $user->can(Abilities::VIEW),
             order: 50,
