@@ -52,9 +52,10 @@
     const labelToggle = root.querySelector('#nm-label-toggle');
     const canEdit = @js(auth()->user()->can('edit-network-maps'));
     const canSeeCustomers = @js(auth()->user()->can('view-customers'));
-    const basemapStyle = @js(config('network-maps.basemap_style'));
+    const basemapStyles = {light: @js(config('network-maps.basemap_style')), dark: @js(config('network-maps.basemap_style_dark'))};
+    const isDark = () => document.documentElement.classList.contains('dark');
     const basemapAttribution = @js(config('network-maps.basemap_attribution'));
-    let mode = 'select', graph = null, shownPlaces = new Set(), addSpot = null, map = null, drawing = null, cutIds = [], simulation = null, trace = null, pendingCustomer = null, returnToCustomer = false;
+    let mode = 'select', graph = null, shownPlaces = new Set(), addSpot = null, drawnFar = false, map = null, drawing = null, cutIds = [], simulation = null, trace = null, pendingCustomer = null, returnToCustomer = false;
     const notify = text => { message.textContent = text; message.hidden = false; };
     const node = (tag, text, className) => { const item = document.createElement(tag); if (text != null) item.textContent = text; if (className) item.className = className; return item; };
     const button = (text, fn, className) => { const b = node('button', text, className); b.type = 'button'; b.addEventListener('click', fn); return b; };
@@ -89,7 +90,7 @@
         const tracedCables = (trace?.trace?.hops ?? []).map(hop => Number(hop.cable_id));
         const view = NetworkView.shown(graph, currentNetwork, tracedCables);
         // Zoomed out, the Full network leaves out customers, drops and poles, except the ones a result is about.
-        const far = zoomedOut(), kept = new Set([...(simulation?.affected ?? []), ...(simulation?.unknown ?? [])].map(Number));
+        const far = drawnFar = zoomedOut(), kept = new Set([...(simulation?.affected ?? []), ...(simulation?.unknown ?? [])].map(Number));
         graph.cables.filter(cable => tracedCables.includes(Number(cable.id))).forEach(cable => [cable.from_place_id, cable.to_place_id].forEach(id => kept.add(Number(id))));
         graph.cables.forEach(cable => {
             const id = Number(cable.id), faded = view.fadedCables.has(id);
@@ -138,7 +139,7 @@
         if(nearby.length<2)return activate(place);
         show('Choose equipment here');nearby.forEach(p=>panel.append(button(`${p.name} (${kindNames[p.kind] ?? p.kind})`,()=>activate(p),'nm-result')));
     }
-    function setMode(next) { mode=next; drawing=null; addSpot=null; trace=null; root.querySelectorAll('[data-mode]').forEach(b=>b.classList.toggle('active',b.dataset.mode===next)); if (graph) renderHeader(); drawDraft(); }
+    function setMode(next) { mode=next; drawing=null; addSpot=null; const marked=trace||simulation; trace=null; if(next!=='cut'){cutIds=[];simulation=null;if(panel.dataset.kind==='cut'){panel.hidden=true;reopen.hidden=true;}} root.querySelectorAll('[data-mode]').forEach(b=>b.classList.toggle('active',b.dataset.mode===next)); if (graph) { if (marked) render(); else renderHeader(); } drawDraft(); }
     function nearestOnRoute(points, latlng) {
         const cos=Math.cos(latlng.lat*Math.PI/180);let best=null;
         points.slice(1).forEach((b,i)=>{const a=points[i],dx=(b[1]-a[1])*cos,dy=b[0]-a[0],t=Math.max(0,Math.min(1,((latlng.lng-a[1])*cos*dx+(latlng.lat-a[0])*dy)/(dx*dx+dy*dy||1))),lat=a[0]+t*dy,lng=a[1]+t*(b[1]-a[1]),gap=Math.hypot((latlng.lng-lng)*cos,latlng.lat-lat);if(!best||gap<best.gap)best={gap,lat,lng};});
@@ -296,10 +297,12 @@
     if(typeof L==='undefined'){notify('The map library could not load. Check your connection and reload.');return;}
     map=L.map(root.querySelector('#nm-map')).setView([20.5937,78.9629],5);map.createPane('nm-areas').style.zIndex=350;map.getPane('nm-areas').style.pointerEvents='none';Object.keys(layers).forEach(name=>layers[name]=L.layerGroup().addTo(map));
     const basemapUnavailable=()=>notify('The background map could not load. Network records remain available. Check your connection or map provider.');
-    if(typeof L.maplibreGL==='function'){try{const base=L.maplibreGL({style:basemapStyle,attribution:basemapAttribution}).addTo(map);const gl=base.getMaplibreMap?.();if(gl){gl.on('error',basemapUnavailable);gl.on('load',()=>{if(message.textContent.startsWith('The background map'))message.hidden=true;});}else basemapUnavailable();}catch(error){basemapUnavailable();}}else basemapUnavailable();
+    /** Changes only the background map, so open sheets and typed text stay. */
+    function followTheme(gl){let dark=isDark();const watcher=new MutationObserver(()=>{if(!root.isConnected)return watcher.disconnect();if(dark===isDark())return;dark=isDark();gl.setStyle(basemapStyles[dark?'dark':'light']);});watcher.observe(document.documentElement,{attributes:true,attributeFilter:['class']});}
+    const frameSize=new ResizeObserver(()=>{if(root.isConnected)map.invalidateSize();else frameSize.disconnect();});frameSize.observe(root.querySelector('#nm-map'));
+    if(typeof L.maplibreGL==='function'){try{const base=L.maplibreGL({style:basemapStyles[isDark()?'dark':'light'],attribution:basemapAttribution}).addTo(map);const gl=base.getMaplibreMap?.();if(gl){followTheme(gl);gl.on('error',basemapUnavailable);gl.on('load',()=>{if(message.textContent.startsWith('The background map'))message.hidden=true;});}else basemapUnavailable();}catch(error){basemapUnavailable();}}else basemapUnavailable();
     map.on('click',event=>tapMap(event.latlng));
-    let wasFar=false;
-    map.on('zoomend',()=>{if(!graph)return;const far=zoomedOut();if(far!==wasFar){wasFar=far;render();}else renderNetworks();});
+    map.on('zoomend',()=>{if(!graph)return;if(zoomedOut()!==drawnFar)render();else renderNetworks();});
     map.on('moveend',()=>{if(graph&&currentNetwork===null)renderNetworks();});
     handle(async()=>{await reload();const asked=new URLSearchParams(window.location.search).get('network');openNetwork(byId(graph.networks,asked)?asked:null);const account=Number(new URLSearchParams(window.location.search).get('account'));if(account && canEdit && canSeeCustomers){pendingCustomer=await $wire.customer(account);returnToCustomer=true;setMode('add');if(pendingCustomer.place)map.setView(point(pendingCustomer.place),18);show('Set customer location', 'form');panel.append(node('p',`Tap the map to set ${pendingCustomer.name}'s location.`));panel.append(button('Cancel and return',()=>window.location.assign(pendingCustomer.return_url)));}});
 })();
