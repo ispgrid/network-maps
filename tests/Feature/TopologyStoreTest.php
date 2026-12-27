@@ -12,6 +12,7 @@ use Illuminate\Translation\Translator;
 use Ispgrid\NetworkMaps\Livewire\MapPage;
 use Ispgrid\NetworkMaps\Topology\CableCutInService;
 use Ispgrid\NetworkMaps\Topology\MapQuery;
+use Ispgrid\NetworkMaps\Topology\NetworkStore;
 use Ispgrid\NetworkMaps\Topology\SpliceService;
 use Ispgrid\NetworkMaps\Topology\SplitterService;
 use Ispgrid\NetworkMaps\Topology\StaleTopology;
@@ -343,4 +344,42 @@ it('tells staff why a change was refused instead of failing the request', functi
     expect($conflict['stale'])->toBeTrue()
         ->and($conflict['error'])->toContain('changed since you opened it')
         ->and($this->database->table('network_map_places')->value('name'))->toBe('First edit');
+});
+
+it('protects customers the editor may not see when networks change', function () {
+    $this->database->table('accounts')->insert(['id' => 1]);
+    $networks = new NetworkStore($this->database->getConnection());
+    $south = (int) $networks->create('South')['id'];
+    $customer = $this->store->savePlace(['network_id' => $south, 'kind' => 'customer', 'name' => 'Customer', 'latitude' => 25, 'longitude' => 81, 'account_id' => 1]);
+    $app = new Application(dirname(__DIR__, 2));
+    $app->instance('db', $this->database->getDatabaseManager());
+    $app->instance('translator', new Translator(new ArrayLoader, 'en'));
+    $app->instance(TopologyStore::class, $this->store);
+    $app->instance(NetworkStore::class, $networks);
+    $app->instance(Gate::class, new class
+    {
+        public function authorize(string $ability, mixed $arguments = []): Response
+        {
+            if ($ability === 'view-customers') {
+                throw new AuthorizationException;
+            }
+
+            return Response::allow();
+        }
+    });
+    Application::setInstance($app);
+    $component = new MapPage;
+
+    expect(fn () => $component->movePlace($customer['id'], 1, 1))->toThrow(AuthorizationException::class);
+    expect((int) $this->database->table('network_map_places')->where('id', $customer['id'])->value('network_id'))->toBe($south);
+
+    expect($component->deleteNetwork($south, 1)['error'])->toBe('Move or delete everything in this network first.');
+    $seen = (new MapQuery($this->store, $this->database->getConnection()))->snapshot(false);
+    expect(array_column($seen['networks'], 'name'))->toBe(['Main network', 'South'])->and($seen['places'])->toBe([]);
+
+    expect($component->createNetwork('East')['result']['name'])->toBe('East')
+        ->and($component->renameNetwork($south, 'South side', 1)['result']['name'])->toBe('South side')
+        ->and($component->renameNetwork($south, 'Again', 1)['stale'])->toBeTrue();
+    $pole = $this->store->savePlace(['network_id' => 1, 'kind' => 'pole', 'name' => 'P', 'latitude' => 25, 'longitude' => 81]);
+    expect((int) $component->movePlace($pole['id'], $south, 1)['result']['network_id'])->toBe($south);
 });

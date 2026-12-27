@@ -74,6 +74,10 @@ it('checks edit permission before accepting map changes', function () {
     expect(fn () => $component->removeSplitterAssignment(1, 1, 1, 1))->toThrow(AuthorizationException::class);
     expect(fn () => $component->cutIn(1, 2, 'A', 'B', 1, 1))->toThrow(AuthorizationException::class);
     expect(fn () => $component->swapSplitterPorts(1, 1, 1, 2, 1))->toThrow(AuthorizationException::class);
+    expect(fn () => $component->createNetwork('North'))->toThrow(AuthorizationException::class);
+    expect(fn () => $component->renameNetwork(1, 'North', 1))->toThrow(AuthorizationException::class);
+    expect(fn () => $component->deleteNetwork(1, 1))->toThrow(AuthorizationException::class);
+    expect(fn () => $component->movePlace(1, 2, 1))->toThrow(AuthorizationException::class);
 });
 
 it('requires both customer and map access for the customer map tab', function () {

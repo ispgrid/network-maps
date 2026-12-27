@@ -101,3 +101,13 @@ it('rejects a PON port duplicated on another fibre at the same POP', function ()
     $result = $this->trace->trace(4);
     expect($result->status)->toBe('incomplete')->and((new PowerBudget)->estimate($result))->toBeNull();
 });
+
+it('traces and cuts the same way across networks', function () {
+    $this->database->table('network_map_networks')->insert(['id' => 2, 'name' => 'South']);
+    $this->database->table('network_map_places')->whereIn('id', [3, 4])->update(['network_id' => 2]);
+
+    $trace = $this->trace->trace(4);
+    expect($trace->status)->toBe('complete')->and(array_column($trace->hops, 'cable_id'))->toBe([3, 2, 1]);
+    $result = (new CutSimulationService($this->trace, $this->store))->simulate([1]);
+    expect($result->affected)->toBe([4])->and($result->unknown)->toBe([]);
+});

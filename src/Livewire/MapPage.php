@@ -11,6 +11,7 @@ use Ispgrid\NetworkMaps\Abilities;
 use Ispgrid\NetworkMaps\Topology\CableCutInService;
 use Ispgrid\NetworkMaps\Topology\CutSimulationService;
 use Ispgrid\NetworkMaps\Topology\MapQuery;
+use Ispgrid\NetworkMaps\Topology\NetworkStore;
 use Ispgrid\NetworkMaps\Topology\PowerBudget;
 use Ispgrid\NetworkMaps\Topology\SpliceService;
 use Ispgrid\NetworkMaps\Topology\SplitterService;
@@ -61,6 +62,41 @@ final class MapPage extends Component
         }
 
         return $this->attempt(fn () => app(TopologyStore::class)->savePlace($input, $id, $revision));
+    }
+
+    /** @return array{result: mixed, error: ?string, stale: bool} */
+    public function movePlace(int $id, int $networkId, int $revision): array
+    {
+        $this->authorize(Abilities::EDIT);
+        if (app('db')->table('network_map_places')->where('id', $id)->where('kind', 'customer')->exists()) {
+            $this->authorize('view-customers');
+        }
+
+        return $this->attempt(fn () => app(TopologyStore::class)->movePlace($id, $networkId, $revision));
+    }
+
+    /** @return array{result: mixed, error: ?string, stale: bool} */
+    public function createNetwork(string $name): array
+    {
+        $this->authorize(Abilities::EDIT);
+
+        return $this->attempt(fn () => app(NetworkStore::class)->create($name));
+    }
+
+    /** @return array{result: mixed, error: ?string, stale: bool} */
+    public function renameNetwork(int $id, string $name, int $revision): array
+    {
+        $this->authorize(Abilities::EDIT);
+
+        return $this->attempt(fn () => app(NetworkStore::class)->rename($id, $name, $revision));
+    }
+
+    /** @return array{result: mixed, error: ?string, stale: bool} */
+    public function deleteNetwork(int $id, int $revision): array
+    {
+        $this->authorize(Abilities::EDIT);
+
+        return $this->attempt(fn () => app(NetworkStore::class)->delete($id, $revision));
     }
 
     /** @return array{result: mixed, error: ?string, stale: bool} */
