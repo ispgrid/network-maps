@@ -13,6 +13,7 @@ use Ispgrid\NetworkMaps\Livewire\CustomerMap;
 use Ispgrid\NetworkMaps\Livewire\MapPage;
 use Ispgrid\NetworkMaps\Topology\CableCutInService;
 use Ispgrid\NetworkMaps\Topology\MapQuery;
+use Ispgrid\NetworkMaps\Topology\NetworkStore;
 use Ispgrid\NetworkMaps\Topology\SpliceService;
 use Ispgrid\NetworkMaps\Topology\SplitterService;
 use Ispgrid\NetworkMaps\Topology\TopologyStore;
@@ -24,6 +25,7 @@ class NetworkMapsServiceProvider extends ServiceProvider
     {
         $this->mergeConfigFrom(__DIR__.'/../config/network-maps.php', 'network-maps');
         $this->app->bind(TopologyStore::class, fn ($app): TopologyStore => new TopologyStore($app['db']->connection()));
+        $this->app->bind(NetworkStore::class, fn ($app): NetworkStore => new NetworkStore($app['db']->connection()));
         $this->app->bind(MapQuery::class, fn ($app): MapQuery => new MapQuery($app->make(TopologyStore::class), $app['db']->connection()));
         $this->app->bind(SpliceService::class, fn ($app): SpliceService => new SpliceService($app['db']->connection()));
         $this->app->bind(SplitterService::class, fn ($app): SplitterService => new SplitterService($app['db']->connection()));

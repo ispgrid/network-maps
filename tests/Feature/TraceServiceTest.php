@@ -14,12 +14,14 @@ beforeEach(function () {
     $this->database->setAsGlobal();
     $this->database->bootEloquent();
     $this->database->getContainer()->instance('db.schema', $this->database->schema());
+    $this->database->getContainer()->instance('db', $this->database->getDatabaseManager());
     Facade::clearResolvedInstances();
     Facade::setFacadeApplication($this->database->getContainer());
     $this->database->schema()->create('accounts', fn (Blueprint $table) => $table->id());
     (require __DIR__.'/../../database/migrations/2026_12_27_000001_create_network_map_tables.php')->up();
+    (require __DIR__.'/../../database/migrations/2026_12_27_000002_add_networks_to_network_maps.php')->up();
     foreach ([[1, 'pop'], [2, 'closure'], [3, 'splitter'], [4, 'customer']] as [$id, $kind]) {
-        $this->database->table('network_map_places')->insert(['id' => $id, 'kind' => $kind, 'name' => "P{$id}", 'latitude' => 25 + $id / 10000, 'longitude' => 81]);
+        $this->database->table('network_map_places')->insert(['id' => $id, 'network_id' => 1, 'kind' => $kind, 'name' => "P{$id}", 'latitude' => 25 + $id / 10000, 'longitude' => 81]);
     }
     foreach ([[1, 'feeder', 1, 2], [2, 'distribution', 2, 3], [3, 'drop', 3, 4]] as [$id, $kind, $from, $to]) {
         $this->database->table('network_map_cables')->insert(['id' => $id, 'kind' => $kind, 'name' => "C{$id}", 'from_place_id' => $from, 'to_place_id' => $to, 'cores' => 12, 'pon_cores' => $id === 1 ? '{"1":1}' : null, 'port' => $id === 3 ? 1 : null]);

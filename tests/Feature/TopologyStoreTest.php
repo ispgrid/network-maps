@@ -23,6 +23,7 @@ beforeEach(function () {
     $this->database->setAsGlobal();
     $this->database->bootEloquent();
     $this->database->getContainer()->instance('db.schema', $this->database->schema());
+    $this->database->getContainer()->instance('db', $this->database->getDatabaseManager());
     Facade::clearResolvedInstances();
     Facade::setFacadeApplication($this->database->getContainer());
     $this->database->schema()->create('accounts', function (Blueprint $table): void {
@@ -35,31 +36,32 @@ beforeEach(function () {
         $table->softDeletes();
     });
     (require __DIR__.'/../../database/migrations/2026_12_27_000001_create_network_map_tables.php')->up();
+    (require __DIR__.'/../../database/migrations/2026_12_27_000002_add_networks_to_network_maps.php')->up();
     $this->store = new TopologyStore($this->database->getConnection());
 });
 
 it('saves a place and refuses to replace a newer revision', function () {
-    $place = $this->store->savePlace(['kind' => 'pole', 'name' => 'P-01', 'latitude' => 25.1234567, 'longitude' => 81.1234567]);
-    $updated = $this->store->savePlace(['kind' => 'pole', 'name' => 'P-02', 'latitude' => 25.1234567, 'longitude' => 81.1234567], $place['id'], 1);
+    $place = $this->store->savePlace(['network_id' => 1, 'kind' => 'pole', 'name' => 'P-01', 'latitude' => 25.1234567, 'longitude' => 81.1234567]);
+    $updated = $this->store->savePlace(['network_id' => 1, 'kind' => 'pole', 'name' => 'P-02', 'latitude' => 25.1234567, 'longitude' => 81.1234567], $place['id'], 1);
 
     expect($updated['revision'])->toBe(2);
-    expect(fn () => $this->store->savePlace(['kind' => 'pole', 'name' => 'Stale', 'latitude' => 25, 'longitude' => 81], $place['id'], 1))
+    expect(fn () => $this->store->savePlace(['network_id' => 1, 'kind' => 'pole', 'name' => 'Stale', 'latitude' => 25, 'longitude' => 81], $place['id'], 1))
         ->toThrow(StaleTopology::class);
     expect($this->database->table('network_map_places')->where('id', $place['id'])->value('name'))->toBe('P-02');
 });
 
 it('rejects invalid coordinates and missing customers without writing', function () {
-    expect(fn () => $this->store->savePlace(['kind' => 'pole', 'name' => 'P-01', 'latitude' => 91, 'longitude' => 81]))
+    expect(fn () => $this->store->savePlace(['network_id' => 1, 'kind' => 'pole', 'name' => 'P-01', 'latitude' => 91, 'longitude' => 81]))
         ->toThrow(InvalidArgumentException::class);
-    expect(fn () => $this->store->savePlace(['kind' => 'customer', 'name' => 'Customer', 'latitude' => 25, 'longitude' => 81, 'account_id' => 123]))
+    expect(fn () => $this->store->savePlace(['network_id' => 1, 'kind' => 'customer', 'name' => 'Customer', 'latitude' => 25, 'longitude' => 81, 'account_id' => 123]))
         ->toThrow(InvalidArgumentException::class);
     expect($this->database->table('network_map_places')->count())->toBe(0);
 });
 
 it('saves ordered routes and rejects a duplicate pole without altering the cable', function () {
-    $pop = $this->store->savePlace(['kind' => 'pop', 'name' => 'POP', 'latitude' => 25, 'longitude' => 81]);
-    $pole = $this->store->savePlace(['kind' => 'pole', 'name' => 'P-01', 'latitude' => 25.1, 'longitude' => 81.1]);
-    $box = $this->store->savePlace(['kind' => 'closure', 'name' => 'JC-01', 'latitude' => 25.2, 'longitude' => 81.2]);
+    $pop = $this->store->savePlace(['network_id' => 1, 'kind' => 'pop', 'name' => 'POP', 'latitude' => 25, 'longitude' => 81]);
+    $pole = $this->store->savePlace(['network_id' => 1, 'kind' => 'pole', 'name' => 'P-01', 'latitude' => 25.1, 'longitude' => 81.1]);
+    $box = $this->store->savePlace(['network_id' => 1, 'kind' => 'closure', 'name' => 'JC-01', 'latitude' => 25.2, 'longitude' => 81.2]);
     $input = ['kind' => 'feeder', 'name' => 'Feeder A', 'from_place_id' => $pop['id'], 'to_place_id' => $box['id'], 'cores' => 12,
         'waypoints' => [['pole_id' => $pole['id'], 'loop_metres' => 20]]];
     $cable = $this->store->saveCable($input);
@@ -71,9 +73,9 @@ it('saves ordered routes and rejects a duplicate pole without altering the cable
 });
 
 it('does not remove a core count or endpoint that still has a recorded connection', function () {
-    $pop = $this->store->savePlace(['kind' => 'pop', 'name' => 'POP', 'latitude' => 25, 'longitude' => 81]);
-    $box = $this->store->savePlace(['kind' => 'closure', 'name' => 'JC-01', 'latitude' => 25.2, 'longitude' => 81.2]);
-    $other = $this->store->savePlace(['kind' => 'closure', 'name' => 'JC-02', 'latitude' => 25.3, 'longitude' => 81.3]);
+    $pop = $this->store->savePlace(['network_id' => 1, 'kind' => 'pop', 'name' => 'POP', 'latitude' => 25, 'longitude' => 81]);
+    $box = $this->store->savePlace(['network_id' => 1, 'kind' => 'closure', 'name' => 'JC-01', 'latitude' => 25.2, 'longitude' => 81.2]);
+    $other = $this->store->savePlace(['network_id' => 1, 'kind' => 'closure', 'name' => 'JC-02', 'latitude' => 25.3, 'longitude' => 81.3]);
     $input = ['kind' => 'feeder', 'name' => 'Feeder A', 'from_place_id' => $pop['id'], 'to_place_id' => $box['id'], 'cores' => 12];
     $cable = $this->store->saveCable($input);
     $connection = $this->database->table('network_map_connections')->insertGetId(['place_id' => $box['id'], 'kind' => 'splice']);
@@ -85,8 +87,8 @@ it('does not remove a core count or endpoint that still has a recorded connectio
 });
 
 it('preserves route and optical settings when editing a cable name', function () {
-    $pop = $this->store->savePlace(['kind' => 'pop', 'name' => 'POP', 'latitude' => 25, 'longitude' => 81]);
-    $box = $this->store->savePlace(['kind' => 'closure', 'name' => 'JC', 'latitude' => 25.2, 'longitude' => 81.2]);
+    $pop = $this->store->savePlace(['network_id' => 1, 'kind' => 'pop', 'name' => 'POP', 'latitude' => 25, 'longitude' => 81]);
+    $box = $this->store->savePlace(['network_id' => 1, 'kind' => 'closure', 'name' => 'JC', 'latitude' => 25.2, 'longitude' => 81.2]);
     $input = ['kind' => 'feeder', 'name' => 'A', 'from_place_id' => $pop['id'], 'to_place_id' => $box['id'], 'cores' => 12,
         'customer_core' => 2, 'slack_metres' => 30, 'waypoints' => [['latitude' => 25.1, 'longitude' => 81.1]]];
     $cable = $this->store->saveCable($input);
@@ -100,9 +102,9 @@ it('preserves route and optical settings when editing a cable name', function ()
 });
 
 it('assigns PONs to unique cores without reusing a POP port', function () {
-    $pop = $this->store->savePlace(['kind' => 'pop', 'name' => 'POP', 'latitude' => 25, 'longitude' => 81]);
-    $a = $this->store->savePlace(['kind' => 'closure', 'name' => 'JC-A', 'latitude' => 25.1, 'longitude' => 81.1]);
-    $b = $this->store->savePlace(['kind' => 'closure', 'name' => 'JC-B', 'latitude' => 25.2, 'longitude' => 81.2]);
+    $pop = $this->store->savePlace(['network_id' => 1, 'kind' => 'pop', 'name' => 'POP', 'latitude' => 25, 'longitude' => 81]);
+    $a = $this->store->savePlace(['network_id' => 1, 'kind' => 'closure', 'name' => 'JC-A', 'latitude' => 25.1, 'longitude' => 81.1]);
+    $b = $this->store->savePlace(['network_id' => 1, 'kind' => 'closure', 'name' => 'JC-B', 'latitude' => 25.2, 'longitude' => 81.2]);
     $first = $this->store->saveCable(['kind' => 'feeder', 'name' => 'A', 'from_place_id' => $pop['id'], 'to_place_id' => $a['id'], 'cores' => 12]);
     $second = $this->store->saveCable(['kind' => 'feeder', 'name' => 'B', 'from_place_id' => $pop['id'], 'to_place_id' => $b['id'], 'cores' => 12]);
 
@@ -115,9 +117,9 @@ it('assigns PONs to unique cores without reusing a POP port', function () {
 
 it('does not assign the same splitter port to two drop cables', function () {
     $this->database->table('accounts')->insert([['id' => 1], ['id' => 2]]);
-    $fdb = $this->store->savePlace(['kind' => 'splitter', 'name' => 'FDB', 'latitude' => 25, 'longitude' => 81]);
-    $a = $this->store->savePlace(['kind' => 'customer', 'name' => 'A', 'latitude' => 25.1, 'longitude' => 81.1, 'account_id' => 1]);
-    $b = $this->store->savePlace(['kind' => 'customer', 'name' => 'B', 'latitude' => 25.2, 'longitude' => 81.2, 'account_id' => 2]);
+    $fdb = $this->store->savePlace(['network_id' => 1, 'kind' => 'splitter', 'name' => 'FDB', 'latitude' => 25, 'longitude' => 81]);
+    $a = $this->store->savePlace(['network_id' => 1, 'kind' => 'customer', 'name' => 'A', 'latitude' => 25.1, 'longitude' => 81.1, 'account_id' => 1]);
+    $b = $this->store->savePlace(['network_id' => 1, 'kind' => 'customer', 'name' => 'B', 'latitude' => 25.2, 'longitude' => 81.2, 'account_id' => 2]);
     $first = ['kind' => 'drop', 'name' => '', 'from_place_id' => $fdb['id'], 'to_place_id' => $a['id'], 'cores' => 2, 'port' => 1];
     $this->store->saveCable($first);
 
@@ -127,7 +129,7 @@ it('does not assign the same splitter port to two drop cables', function () {
 
 it('returns a map snapshot without private account details', function () {
     $this->database->table('accounts')->insert(['id' => 1]);
-    $customer = $this->store->savePlace(['kind' => 'customer', 'name' => 'Customer', 'latitude' => 25, 'longitude' => 81, 'account_id' => 1]);
+    $customer = $this->store->savePlace(['network_id' => 1, 'kind' => 'customer', 'name' => 'Customer', 'latitude' => 25, 'longitude' => 81, 'account_id' => 1]);
     $snapshot = $this->store->snapshot();
 
     expect($snapshot['places'])->toHaveCount(1)
@@ -137,8 +139,8 @@ it('returns a map snapshot without private account details', function () {
 
 it('hides customers without customer permission and projects only safe fields when allowed', function () {
     $this->database->table('accounts')->insert(['id' => 1, 'fullname' => 'Demo Customer', 'username' => 'demo', 'password' => 'secret']);
-    $customer = $this->store->savePlace(['kind' => 'customer', 'name' => 'Old name', 'latitude' => 25, 'longitude' => 81, 'account_id' => 1]);
-    $pop = $this->store->savePlace(['kind' => 'pop', 'name' => 'POP', 'latitude' => 25.1, 'longitude' => 81.1]);
+    $customer = $this->store->savePlace(['network_id' => 1, 'kind' => 'customer', 'name' => 'Old name', 'latitude' => 25, 'longitude' => 81, 'account_id' => 1]);
+    $pop = $this->store->savePlace(['network_id' => 1, 'kind' => 'pop', 'name' => 'POP', 'latitude' => 25.1, 'longitude' => 81.1]);
     $this->store->saveCable(['kind' => 'drop', 'name' => 'Drop', 'from_place_id' => $pop['id'], 'to_place_id' => $customer['id'], 'cores' => 2]);
     $query = new MapQuery($this->store, $this->database->getConnection());
 
@@ -151,9 +153,9 @@ it('hides customers without customer permission and projects only safe fields wh
 });
 
 it('splices matching cores without replacing existing connections', function () {
-    $pop = $this->store->savePlace(['kind' => 'pop', 'name' => 'POP', 'latitude' => 25, 'longitude' => 81]);
-    $box = $this->store->savePlace(['kind' => 'closure', 'name' => 'JC-01', 'latitude' => 25.1, 'longitude' => 81.1]);
-    $fdb = $this->store->savePlace(['kind' => 'splitter', 'name' => 'FDB', 'latitude' => 25.2, 'longitude' => 81.2]);
+    $pop = $this->store->savePlace(['network_id' => 1, 'kind' => 'pop', 'name' => 'POP', 'latitude' => 25, 'longitude' => 81]);
+    $box = $this->store->savePlace(['network_id' => 1, 'kind' => 'closure', 'name' => 'JC-01', 'latitude' => 25.1, 'longitude' => 81.1]);
+    $fdb = $this->store->savePlace(['network_id' => 1, 'kind' => 'splitter', 'name' => 'FDB', 'latitude' => 25.2, 'longitude' => 81.2]);
     $a = $this->store->saveCable(['kind' => 'feeder', 'name' => 'A', 'from_place_id' => $pop['id'], 'to_place_id' => $box['id'], 'cores' => 4]);
     $b = $this->store->saveCable(['kind' => 'distribution', 'name' => 'B', 'from_place_id' => $box['id'], 'to_place_id' => $fdb['id'], 'cores' => 3]);
     $service = new SpliceService($this->database->getConnection());
@@ -175,9 +177,9 @@ it('splices matching cores without replacing existing connections', function () 
 
 it('does not let an editor manipulate a customer fibre without customer access', function () {
     $this->database->table('accounts')->insert(['id' => 1]);
-    $box = $this->store->savePlace(['kind' => 'closure', 'name' => 'JC', 'latitude' => 25, 'longitude' => 81]);
-    $customer = $this->store->savePlace(['kind' => 'customer', 'name' => 'Customer', 'latitude' => 25.1, 'longitude' => 81.1, 'account_id' => 1]);
-    $pop = $this->store->savePlace(['kind' => 'pop', 'name' => 'POP', 'latitude' => 25.2, 'longitude' => 81.2]);
+    $box = $this->store->savePlace(['network_id' => 1, 'kind' => 'closure', 'name' => 'JC', 'latitude' => 25, 'longitude' => 81]);
+    $customer = $this->store->savePlace(['network_id' => 1, 'kind' => 'customer', 'name' => 'Customer', 'latitude' => 25.1, 'longitude' => 81.1, 'account_id' => 1]);
+    $pop = $this->store->savePlace(['network_id' => 1, 'kind' => 'pop', 'name' => 'POP', 'latitude' => 25.2, 'longitude' => 81.2]);
     $a = $this->store->saveCable(['kind' => 'drop', 'name' => '', 'from_place_id' => $box['id'], 'to_place_id' => $customer['id'], 'cores' => 2]);
     $b = $this->store->saveCable(['kind' => 'feeder', 'name' => '', 'from_place_id' => $box['id'], 'to_place_id' => $pop['id'], 'cores' => 2]);
     $app = new Application(dirname(__DIR__, 2));
@@ -203,9 +205,9 @@ it('does not let an editor manipulate a customer fibre without customer access',
 
 it('connects a splitter input and customer output without reusing cores', function () {
     $this->database->table('accounts')->insert(['id' => 1]);
-    $pop = $this->store->savePlace(['kind' => 'pop', 'name' => 'POP', 'latitude' => 25, 'longitude' => 81]);
-    $fdb = $this->store->savePlace(['kind' => 'splitter', 'name' => 'FDB', 'latitude' => 25.1, 'longitude' => 81.1]);
-    $customer = $this->store->savePlace(['kind' => 'customer', 'name' => 'Customer', 'latitude' => 25.2, 'longitude' => 81.2, 'account_id' => 1]);
+    $pop = $this->store->savePlace(['network_id' => 1, 'kind' => 'pop', 'name' => 'POP', 'latitude' => 25, 'longitude' => 81]);
+    $fdb = $this->store->savePlace(['network_id' => 1, 'kind' => 'splitter', 'name' => 'FDB', 'latitude' => 25.1, 'longitude' => 81.1]);
+    $customer = $this->store->savePlace(['network_id' => 1, 'kind' => 'customer', 'name' => 'Customer', 'latitude' => 25.2, 'longitude' => 81.2, 'account_id' => 1]);
     $feeder = $this->store->saveCable(['kind' => 'distribution', 'name' => 'Feed', 'from_place_id' => $pop['id'], 'to_place_id' => $fdb['id'], 'cores' => 12]);
     $drop = $this->store->saveCable(['kind' => 'drop', 'name' => '', 'from_place_id' => $fdb['id'], 'to_place_id' => $customer['id'], 'cores' => 2]);
     $service = new SplitterService($this->database->getConnection());
@@ -225,10 +227,10 @@ it('connects a splitter input and customer output without reusing cores', functi
 });
 
 it('splits a passing fibre at a closure while preserving names, loops and used cores', function () {
-    $pop = $this->store->savePlace(['kind' => 'pop', 'name' => 'POP', 'latitude' => 25, 'longitude' => 81]);
-    $pole = $this->store->savePlace(['kind' => 'pole', 'name' => 'P-01', 'latitude' => 25.1, 'longitude' => 81.1]);
-    $closure = $this->store->savePlace(['kind' => 'closure', 'name' => 'JC-01', 'latitude' => 25.1, 'longitude' => 81.1, 'mounted_on_id' => $pole['id']]);
-    $fdb = $this->store->savePlace(['kind' => 'splitter', 'name' => 'FDB', 'latitude' => 25.2, 'longitude' => 81.2]);
+    $pop = $this->store->savePlace(['network_id' => 1, 'kind' => 'pop', 'name' => 'POP', 'latitude' => 25, 'longitude' => 81]);
+    $pole = $this->store->savePlace(['network_id' => 1, 'kind' => 'pole', 'name' => 'P-01', 'latitude' => 25.1, 'longitude' => 81.1]);
+    $closure = $this->store->savePlace(['network_id' => 1, 'kind' => 'closure', 'name' => 'JC-01', 'latitude' => 25.1, 'longitude' => 81.1, 'mounted_on_id' => $pole['id']]);
+    $fdb = $this->store->savePlace(['network_id' => 1, 'kind' => 'splitter', 'name' => 'FDB', 'latitude' => 25.2, 'longitude' => 81.2]);
     $cable = $this->store->saveCable(['kind' => 'distribution', 'name' => 'East', 'from_place_id' => $pop['id'], 'to_place_id' => $fdb['id'], 'cores' => 12, 'slack_metres' => 20, 'waypoints' => [['pole_id' => $pole['id'], 'loop_metres' => 40]]]);
     $cable = $this->store->savePons($cable['id'], [1 => 1], 1);
     $splitter = $this->database->table('network_map_connections')->insertGetId(['place_id' => $fdb['id'], 'kind' => 'splitter', 'ratio' => 8]);
@@ -248,9 +250,9 @@ it('splits a passing fibre at a closure while preserving names, loops and used c
 
 it('swaps two customer ports atomically without losing their core assignments', function () {
     $this->database->table('accounts')->insert([['id' => 1], ['id' => 2]]);
-    $fdb = $this->store->savePlace(['kind' => 'splitter', 'name' => 'FDB', 'latitude' => 25, 'longitude' => 81]);
-    $a = $this->store->savePlace(['kind' => 'customer', 'name' => 'A', 'latitude' => 25.1, 'longitude' => 81.1, 'account_id' => 1]);
-    $b = $this->store->savePlace(['kind' => 'customer', 'name' => 'B', 'latitude' => 25.2, 'longitude' => 81.2, 'account_id' => 2]);
+    $fdb = $this->store->savePlace(['network_id' => 1, 'kind' => 'splitter', 'name' => 'FDB', 'latitude' => 25, 'longitude' => 81]);
+    $a = $this->store->savePlace(['network_id' => 1, 'kind' => 'customer', 'name' => 'A', 'latitude' => 25.1, 'longitude' => 81.1, 'account_id' => 1]);
+    $b = $this->store->savePlace(['network_id' => 1, 'kind' => 'customer', 'name' => 'B', 'latitude' => 25.2, 'longitude' => 81.2, 'account_id' => 2]);
     $first = $this->store->saveCable(['kind' => 'drop', 'name' => 'A', 'from_place_id' => $fdb['id'], 'to_place_id' => $a['id'], 'cores' => 2]);
     $second = $this->store->saveCable(['kind' => 'drop', 'name' => 'B', 'from_place_id' => $fdb['id'], 'to_place_id' => $b['id'], 'cores' => 2]);
     $service = new SplitterService($this->database->getConnection());
@@ -267,23 +269,23 @@ it('swaps two customer ports atomically without losing their core assignments', 
 });
 
 it('keeps cable ends when removing a closure and reconnects them to a replacement', function () {
-    $pop = $this->store->savePlace(['kind' => 'pop', 'name' => 'POP', 'latitude' => 25, 'longitude' => 81]);
-    $pole = $this->store->savePlace(['kind' => 'pole', 'name' => 'P-01', 'latitude' => 25.1, 'longitude' => 81.1]);
-    $closure = $this->store->savePlace(['kind' => 'closure', 'name' => 'JC', 'latitude' => 25.1, 'longitude' => 81.1, 'mounted_on_id' => $pole['id']]);
+    $pop = $this->store->savePlace(['network_id' => 1, 'kind' => 'pop', 'name' => 'POP', 'latitude' => 25, 'longitude' => 81]);
+    $pole = $this->store->savePlace(['network_id' => 1, 'kind' => 'pole', 'name' => 'P-01', 'latitude' => 25.1, 'longitude' => 81.1]);
+    $closure = $this->store->savePlace(['network_id' => 1, 'kind' => 'closure', 'name' => 'JC', 'latitude' => 25.1, 'longitude' => 81.1, 'mounted_on_id' => $pole['id']]);
     $cable = $this->store->saveCable(['kind' => 'feeder', 'name' => 'A', 'from_place_id' => $pop['id'], 'to_place_id' => $closure['id'], 'cores' => 12]);
 
     $this->store->deletePlace($closure['id'], 1);
     $looseId = $this->database->table('network_map_cables')->where('id', $cable['id'])->value('to_place_id');
     expect($this->database->table('network_map_places')->where('id', $looseId)->value('kind'))->toBe('end');
-    $replacement = $this->store->savePlace(['kind' => 'closure', 'name' => 'JC-new', 'latitude' => 25.1, 'longitude' => 81.1, 'mounted_on_id' => $pole['id']]);
+    $replacement = $this->store->savePlace(['network_id' => 1, 'kind' => 'closure', 'name' => 'JC-new', 'latitude' => 25.1, 'longitude' => 81.1, 'mounted_on_id' => $pole['id']]);
     expect($this->database->table('network_map_cables')->where('id', $cable['id'])->value('to_place_id'))->toBe($replacement['id'])
         ->and($this->database->table('network_map_places')->where('id', $looseId)->exists())->toBeFalse();
 });
 
 it('removes only the affected splice when deleting a cable', function () {
-    $pop = $this->store->savePlace(['kind' => 'pop', 'name' => 'POP', 'latitude' => 25, 'longitude' => 81]);
-    $closure = $this->store->savePlace(['kind' => 'closure', 'name' => 'JC', 'latitude' => 25.1, 'longitude' => 81.1]);
-    $fdb = $this->store->savePlace(['kind' => 'splitter', 'name' => 'FDB', 'latitude' => 25.2, 'longitude' => 81.2]);
+    $pop = $this->store->savePlace(['network_id' => 1, 'kind' => 'pop', 'name' => 'POP', 'latitude' => 25, 'longitude' => 81]);
+    $closure = $this->store->savePlace(['network_id' => 1, 'kind' => 'closure', 'name' => 'JC', 'latitude' => 25.1, 'longitude' => 81.1]);
+    $fdb = $this->store->savePlace(['network_id' => 1, 'kind' => 'splitter', 'name' => 'FDB', 'latitude' => 25.2, 'longitude' => 81.2]);
     $first = $this->store->saveCable(['kind' => 'feeder', 'name' => 'A', 'from_place_id' => $pop['id'], 'to_place_id' => $closure['id'], 'cores' => 12]);
     $second = $this->store->saveCable(['kind' => 'distribution', 'name' => 'B', 'from_place_id' => $closure['id'], 'to_place_id' => $fdb['id'], 'cores' => 12]);
     (new SpliceService($this->database->getConnection()))->splice($closure['id'], $first['id'], 1, $second['id'], 1, 1);
@@ -295,16 +297,16 @@ it('removes only the affected splice when deleting a cable', function () {
 });
 
 it('prevents deleting a pole with mounted equipment and rejects stale deletions', function () {
-    $pole = $this->store->savePlace(['kind' => 'pole', 'name' => 'P', 'latitude' => 25, 'longitude' => 81]);
-    $this->store->savePlace(['kind' => 'closure', 'name' => 'JC', 'latitude' => 25, 'longitude' => 81, 'mounted_on_id' => $pole['id']]);
+    $pole = $this->store->savePlace(['network_id' => 1, 'kind' => 'pole', 'name' => 'P', 'latitude' => 25, 'longitude' => 81]);
+    $this->store->savePlace(['network_id' => 1, 'kind' => 'closure', 'name' => 'JC', 'latitude' => 25, 'longitude' => 81, 'mounted_on_id' => $pole['id']]);
     expect(fn () => $this->store->deletePlace($pole['id'], 0))->toThrow(StaleTopology::class);
     expect(fn () => $this->store->deletePlace($pole['id'], 1))->toThrow(InvalidArgumentException::class);
     expect($this->database->table('network_map_places')->count())->toBe(2);
 });
 
 it('finishes a fibre at a bare pole without leaving partial equipment on failure', function () {
-    $pop = $this->store->savePlace(['kind' => 'pop', 'name' => 'POP', 'latitude' => 25, 'longitude' => 81]);
-    $pole = $this->store->savePlace(['kind' => 'pole', 'name' => 'P', 'latitude' => 25.1, 'longitude' => 81.1]);
+    $pop = $this->store->savePlace(['network_id' => 1, 'kind' => 'pop', 'name' => 'POP', 'latitude' => 25, 'longitude' => 81]);
+    $pole = $this->store->savePlace(['network_id' => 1, 'kind' => 'pole', 'name' => 'P', 'latitude' => 25.1, 'longitude' => 81.1]);
     $input = ['kind' => 'feeder', 'name' => 'A', 'from_place_id' => $pop['id'], 'to_place_id' => $pole['id'], 'cores' => 12];
     expect(fn () => $this->store->saveCableWithPoleEnds($input + ['waypoints' => [['pole_id' => 999]]]))->toThrow(InvalidArgumentException::class);
     expect($this->database->table('network_map_places')->where('kind', 'end')->count())->toBe(0);
@@ -327,7 +329,7 @@ it('tells staff why a change was refused instead of failing the request', functi
     });
     Application::setInstance($app);
     $component = new MapPage;
-    $input = ['kind' => 'pole', 'name' => 'Pole', 'latitude' => 25, 'longitude' => 81];
+    $input = ['network_id' => 1, 'kind' => 'pole', 'name' => 'Pole', 'latitude' => 25, 'longitude' => 81];
 
     $saved = $component->savePlace($input);
     expect($saved['error'])->toBeNull()->and($saved['result']['name'])->toBe('Pole');

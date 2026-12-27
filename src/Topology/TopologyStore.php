@@ -9,13 +9,14 @@ final class TopologyStore
 {
     public function __construct(private readonly ConnectionInterface $database) {}
 
-    /** @return array{places: list<array<string, mixed>>, cables: list<array<string, mixed>>, waypoints: list<array<string, mixed>>, connections: list<array<string, mixed>>, core_ends: list<array<string, mixed>>} */
+    /** @return array{networks: list<array<string, mixed>>, places: list<array<string, mixed>>, cables: list<array<string, mixed>>, waypoints: list<array<string, mixed>>, connections: list<array<string, mixed>>, core_ends: list<array<string, mixed>>} */
     public function snapshot(): array
     {
         $rows = fn (string $table): array => $this->database->table($table)->orderBy('id')->get()
             ->map(fn (object $row): array => (array) $row)->all();
 
         return [
+            'networks' => $rows('network_map_networks'),
             'places' => $rows('network_map_places'),
             'cables' => $rows('network_map_cables'),
             'waypoints' => $rows('network_map_waypoints'),
@@ -107,6 +108,7 @@ final class TopologyStore
             }
             $lat = $latitude;
             $lng = $longitude;
+            $network = $current ? (int) $current->network_id : null;
             if ($mounted !== null) {
                 $pole = $this->database->table('network_map_places')->where('id', $mounted)->lockForUpdate()->first();
                 if (! $pole || $pole->kind !== 'pole' || ! in_array($kind, ['closure', 'splitter', 'end'], true)) {
@@ -114,9 +116,12 @@ final class TopologyStore
                 }
                 $lat = $pole->latitude;
                 $lng = $pole->longitude;
+                $network = (int) $pole->network_id;
+            } elseif (! $current) {
+                $network = $this->existingNetwork((int) ($input['network_id'] ?? 0));
             }
             $values = [
-                'kind' => $kind, 'name' => $name, 'latitude' => $lat, 'longitude' => $lng,
+                'network_id' => $network, 'kind' => $kind, 'name' => $name, 'latitude' => $lat, 'longitude' => $lng,
                 'account_id' => $account, 'mounted_on_id' => $mounted,
                 'notes' => isset($input['notes']) ? mb_substr((string) $input['notes'], 0, 5000) : null,
                 'updated_at' => date('Y-m-d H:i:s'),
@@ -150,6 +155,23 @@ final class TopologyStore
                     ]);
                 }
             }
+
+            return (array) $this->database->table('network_map_places')->where('id', $id)->first();
+        });
+    }
+
+    /** @return array<string, mixed> */
+    public function movePlace(int $id, int $networkId, ?int $revision): array
+    {
+        return $this->database->transaction(function () use ($id, $networkId, $revision): array {
+            $network = $this->existingNetwork($networkId);
+            $place = $this->lockedRow('network_map_places', $id, $revision);
+            if ($place->mounted_on_id !== null) {
+                throw new InvalidArgumentException('This equipment follows its pole. Move the pole instead.');
+            }
+            $this->database->table('network_map_places')->where(fn ($query) => $query->where('id', $id)->orWhere('mounted_on_id', $id))->update([
+                'network_id' => $network, 'revision' => $this->database->raw('revision + 1'), 'updated_at' => date('Y-m-d H:i:s'),
+            ]);
 
             return (array) $this->database->table('network_map_places')->where('id', $id)->first();
         });
@@ -301,7 +323,7 @@ final class TopologyStore
                 $now = date('Y-m-d H:i:s');
                 $endId = (int) $this->database->table('network_map_places')->insertGetId([
                     'kind' => 'end', 'name' => 'Loose end', 'latitude' => $place->latitude, 'longitude' => $place->longitude,
-                    'mounted_on_id' => $place->mounted_on_id, 'created_at' => $now, 'updated_at' => $now,
+                    'network_id' => $place->network_id, 'mounted_on_id' => $place->mounted_on_id, 'created_at' => $now, 'updated_at' => $now,
                 ]);
                 foreach ($cables as $cable) {
                     $column = (int) $cable->from_place_id === $id ? 'from_place_id' : 'to_place_id';
@@ -329,6 +351,19 @@ final class TopologyStore
             ]);
             $this->database->table('network_map_cables')->where('id', $id)->delete();
         });
+    }
+
+    /** Locks the network, so it cannot be deleted while something is being put into it. */
+    private function existingNetwork(int $id): int
+    {
+        if ($id < 1) {
+            throw new InvalidArgumentException('Choose a network.');
+        }
+        if (! $this->database->table('network_map_networks')->where('id', $id)->lockForUpdate()->exists()) {
+            throw new InvalidArgumentException(NetworkStore::MISSING);
+        }
+
+        return $id;
     }
 
     private function lockedRow(string $table, int $id, ?int $revision): object
