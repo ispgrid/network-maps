@@ -1,0 +1,162 @@
+    const switcher = root.querySelector('#nm-switch'), networkMenu = root.querySelector('#nm-networks'), networkEdit = root.querySelector('#nm-network-edit'), emptyNote = root.querySelector('#nm-empty');
+    const DETAIL_ZOOM = 16;
+    let currentNetwork = null;
+    const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
+    const listNames = names => names.length < 3 ? names.join(' and ') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
+    const networkName = id => id === null ? 'Full network' : byId(graph.networks, id)?.name ?? 'Unknown network';
+    const crossingNetworks = cable => NetworkView.cableNetworks(graph, cable).map(networkName);
+
+    /** What a network holds. Staff who may not see customers are not told how many there are. */
+    function networkSummary(id) {
+        const {pops, customers} = NetworkView.counts(graph, id, canSeeCustomers);
+        if (id === null) return [plural(graph.networks.length, 'network'), customers === null ? null : plural(customers, 'customer')].filter(Boolean).join(', ');
+        if (customers !== null && !graph.places.some(place => Number(place.network_id) === id)) return 'Empty';
+        return [plural(pops, 'POP'), customers === null ? null : plural(customers, 'customer')].filter(Boolean).join(', ');
+    }
+
+    function renderHeader() {
+        root.querySelector('#nm-network').textContent = networkName(currentNetwork);
+        root.querySelector('#nm-counts').textContent = networkSummary(currentNetwork);
+        if (networkEdit) networkEdit.hidden = currentNetwork === null;
+        const empty = !graph.places.some(place => currentNetwork === null || Number(place.network_id) === currentNetwork);
+        emptyNote.hidden = !empty || mode !== 'select' || !panel.hidden;
+        if (emptyNote.hidden) return;
+        emptyNote.replaceChildren(node('strong', currentNetwork === null ? 'Nothing on the map yet' : `Nothing in ${networkName(currentNetwork)} yet`),
+            node('span', canEdit ? 'Add its first POP or pole to begin.' : 'Someone with edit permission can add equipment.'));
+        if (canEdit) emptyNote.append(button('Add equipment', () => root.querySelector('[data-mode=add]').click()));
+    }
+
+    /** Fits the map to some points, leaving room for the sheet, the tools and the network names. */
+    function fitTo(points, maxZoom = 18) {
+        if (!points.length) return;
+        const phone = root.clientWidth <= 760, open = !panel.hidden;
+        const top = currentNetwork === null && !open ? 90 : 45;
+        map.fitBounds(points, {maxZoom, paddingTopLeft: [55, top], paddingBottomRight: [open && !phone ? 375 : 45, phone ? (open ? panel.offsetHeight + 115 : 135) : 95]});
+    }
+    function fitNetwork() {
+        const ends = NetworkView.exits(graph, currentNetwork).map(exit => exit.placeId);
+        fitTo(graph.places.filter(place => currentNetwork === null || Number(place.network_id) === currentNetwork || ends.includes(Number(place.id))).map(point));
+    }
+
+    function rememberNetwork() {
+        const address = new URL(window.location.href);
+        if (currentNetwork === null) address.searchParams.delete('network'); else address.searchParams.set('network', currentNetwork);
+        window.history.replaceState(window.history.state, '', address);
+    }
+
+    /** Opens one network, or the Full network for null. A drawing, a simulated cut and an open form are kept. */
+    function openNetwork(id, {fit = true} = {}) {
+        currentNetwork = id === null ? null : Number(id);
+        closeMenus();
+        if (['details', 'trace'].includes(panel.dataset.kind)) { panel.hidden = true; reopen.hidden = true; }
+        trace = null;
+        rememberNetwork();
+        render();
+        if (panel.dataset.kind === 'cut' && !panel.hidden) showSimulation();
+        if (fit) fitNetwork();
+    }
+
+    /** After fresh data: the open network may have been deleted by someone else. */
+    function checkOpenNetwork() {
+        if (currentNetwork === null || byId(graph.networks, currentNetwork)) return;
+        currentNetwork = null;
+        rememberNetwork();
+        // Waits for the message of the change that is being saved, so both are shown.
+        setTimeout(() => currentNetwork === null && notify(`${message.hidden ? '' : `${message.textContent} `}This network was deleted. Showing Full network.`));
+    }
+
+    function closeMenus() { networkMenu.hidden = true; switcher.setAttribute('aria-expanded', 'false'); }
+    function openNetworkMenu() {
+        if (!graph) return;
+        const row = id => {
+            const item = node('button'); item.type = 'button'; item.append(node('b', networkName(id)), node('small', id === null ? 'Every network together' : networkSummary(id)));
+            item.setAttribute('aria-current', String(currentNetwork === id)); item.addEventListener('click', () => { openNetwork(id); switcher.focus(); }); return item;
+        };
+        networkMenu.replaceChildren(row(null), ...[...graph.networks].sort((a, b) => String(a.name).localeCompare(String(b.name))).map(network => row(Number(network.id))));
+        if (canEdit) networkMenu.append(button('+ New network', () => { closeMenus(); networkForm(); }, 'nm-new'));
+        networkMenu.hidden = false;
+        switcher.setAttribute('aria-expanded', 'true');
+        networkMenu.querySelector('[aria-current=true]').focus();
+    }
+    switcher.addEventListener('click', () => networkMenu.hidden ? openNetworkMenu() : closeMenus());
+    networkEdit?.addEventListener('click', () => networkForm(byId(graph.networks, currentNetwork)));
+    root.addEventListener('keydown', event => { if (event.key === 'Escape' && !networkMenu.hidden) { closeMenus(); switcher.focus(); } });
+    root.addEventListener('pointerdown', event => { if (!event.target.closest('.nm-header')) closeMenus(); });
+
+    function networkForm(network = null) {
+        setMode('select');
+        show(network ? 'Edit network' : 'New network', 'form');
+        const name = field('Name', network?.name ?? ''), refused = node('p', '', 'notice');
+        name.maxLength = 120; name.placeholder = 'For example, Market Area'; refused.hidden = true;
+        // A refusal is about this form, so it is shown here. Anything else is handled as usual.
+        const attempt = change => handle(async () => {
+            refused.hidden = true;
+            try { await change(); } catch (error) {
+                if (!error.refused || error.stale) throw error;
+                refused.textContent = error.message; refused.hidden = false;
+            }
+        });
+        panel.append(refused, button(network ? 'Save name' : 'Create network', () => attempt(async () => {
+            const saved = network ? await send('renameNetwork', Number(network.id), name.value, Number(network.revision)) : await send('createNetwork', name.value);
+            await reload();
+            panel.hidden = true;
+            openNetwork(Number(saved.id), {fit: !network});
+            notify(network ? 'Name saved.' : `${saved.name} created.`);
+        }), 'primary'), button('Cancel', () => { panel.hidden = true; renderHeader(); }));
+        if (network) {
+            const used = graph.places.some(place => Number(place.network_id) === Number(network.id)), last = graph.networks.length === 1;
+            const remove = button('Delete network', () => attempt(async () => {
+                await send('deleteNetwork', Number(network.id), Number(network.revision));
+                panel.hidden = true; currentNetwork = null;
+                await reload();
+                openNetwork(null);
+                notify(`${network.name} deleted.`);
+            }));
+            remove.disabled = used || last;
+            panel.append(node('h3', 'Delete'), node('p', last ? 'Keep at least one network.' : used ? 'Move or delete everything in this network first.' : 'This network is empty and can be deleted.', 'quiet'), remove);
+        }
+        renderHeader();
+        name.focus();
+    }
+
+    /** Tinted areas with name plates in the Full network, and signs where a cable leaves an open one. */
+    function renderNetworks() {
+        layers.areas.clearLayers();
+        layers.plates.clearLayers();
+        const sign = (latlng, name, note, open, below) => {
+            const plate = node('div', null, `nm-plate${below ? ' below' : ''}`); plate.append(node('b', name)); if (note) plate.append(node('small', note));
+            L.marker(latlng, {icon: L.divIcon({className: '', html: plate, iconSize: [0, 0]}), alt: name, zIndexOffset: 1000}).on('click', event => { L.DomEvent.stopPropagation(event); open(); }).addTo(layers.plates);
+        };
+        if (currentNetwork !== null) {
+            if (!trace) NetworkView.exits(graph, currentNetwork).forEach(exit => {
+                const spot = map.latLngToLayerPoint(point(byId(graph.places, exit.placeId))).add([0, 24]);
+                sign(map.layerPointToLatLng(spot), `Continues in ${networkName(exit.networkId)}`, null, () => openNetwork(exit.networkId), true);
+            });
+            return;
+        }
+        const taken = [], meet = (a, b) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
+        const outlines = graph.networks.map(network => {
+            const id = Number(network.id), spots = NetworkView.hull(graph.places.filter(place => Number(place.network_id) === id).map(place => { const spot = map.latLngToLayerPoint(point(place)); return [spot.x, spot.y]; }));
+            return {network, id, spots, xs: spots.map(spot => spot[0]), ys: spots.map(spot => spot[1])};
+        }).filter(outline => outline.spots.length).sort((a, b) => Math.min(...a.ys) - Math.min(...b.ys));
+        // The outermost networks choose first: their names have open map above and below them.
+        if (outlines.length > 2) outlines.splice(1, 0, outlines.pop());
+        const pins = graph.places.filter(place => !zoomedOut() || !['customer', 'pole'].includes(place.kind)).map(place => { const {x, y} = map.latLngToLayerPoint(point(place)); return [x - 16, y - 16, x + 16, y + 16]; });
+        outlines.forEach(({network, id, spots, xs, ys}) => {
+            const inView = map.getBounds().intersects(L.latLngBounds(spots.map(spot => map.layerPointToLatLng(spot))));
+            const outline = spots.map(spot => map.layerPointToLatLng(spot)), style = {pane: 'nm-areas', interactive: false, className: 'nm-area', weight: 46, opacity: 1, fillOpacity: 1};
+            (spots.length === 1 ? L.circleMarker(outline[0], {...style, radius: 12, weight: 24}) : spots.length === 2 ? L.polyline(outline, {...style, className: 'nm-area line'}) : L.polygon(outline, style)).addTo(layers.areas);
+            if (!inView) return;
+            const note = networkSummary(id), middle = (Math.min(...xs) + Math.max(...xs)) / 2;
+            const {x: edge, y: roof} = map.containerPointToLayerPoint([0, 0]), floor = roof + map.getSize().y - 95;
+            const width = Math.min(244, Math.max(String(network.name).length * 9.5, note.length * 7) + 26);
+            const left = Math.min(...xs) + width / 2, right = Math.max(...xs) - width / 2, above = Math.min(...ys) - 78, under = Math.max(...ys) + 30;
+            const box = (x, top) => { const at = Math.max(edge + width / 2 + 6, Math.min(edge + map.getSize().x - width / 2 - 6, x)); return [at - width / 2, top, at + width / 2, top + 48]; };
+            // Closest place that covers no other name and as little equipment as possible, inside the visible map.
+            const cost = (area, away) => away + pins.filter(pin => meet(area, pin)).length * 40 + (area[1] < roof || area[3] > floor ? 400 : 0) + (taken.some(other => meet(area, other)) ? 1000 : 0);
+            const choices = [0, 1, 2].flatMap(step => [middle, left, right].flatMap((x, side) => [above - step * 54, under + step * 54].map((top, below) => { const area = box(x, top); return {area, cost: cost(area, step * 54 + (side ? 12 : 0) + below * 6)}; })));
+            const spot = choices.reduce((best, next) => next.cost < best.cost ? next : best).area;
+            taken.push(spot);
+            sign(map.layerPointToLatLng([(spot[0] + spot[2]) / 2, spot[1]]), network.name, note, () => openNetwork(id), true);
+        });
+    }

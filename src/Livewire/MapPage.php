@@ -319,6 +319,6 @@ final class MapPage extends Component
 
     public function render(): View
     {
-        return view('network-maps::map');
+        return view('network-maps::map', ['networkRules' => file_get_contents(__DIR__.'/../../resources/js/networks.js')]);
     }
 }
