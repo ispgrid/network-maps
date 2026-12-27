@@ -22,8 +22,8 @@
         const empty = !graph.places.some(place => currentNetwork === null || Number(place.network_id) === currentNetwork);
         emptyNote.hidden = !empty || mode !== 'select' || !panel.hidden;
         if (emptyNote.hidden) return;
-        emptyNote.replaceChildren(node('strong', currentNetwork === null ? 'Nothing on the map yet' : `Nothing in ${networkName(currentNetwork)} yet`),
-            node('span', canEdit ? 'Add its first POP or pole to begin.' : 'Someone with edit permission can add equipment.'));
+        emptyNote.replaceChildren(node('strong', !canSeeCustomers ? 'No equipment to show here' : currentNetwork === null ? 'Nothing on the map yet' : `Nothing in ${networkName(currentNetwork)} yet`),
+            node('span', canEdit ? canSeeCustomers ? 'Add its first POP or pole to begin.' : 'You can add a POP or pole.' : 'Someone with edit permission can add equipment.'));
         if (canEdit) emptyNote.append(button('Add equipment', () => root.querySelector('[data-mode=add]').click()));
     }
 
@@ -107,15 +107,15 @@
     search.addEventListener('input', searchMap);
     search.addEventListener('focus', searchMap);
 
-    /** The network to put equipment in. Not asked when there is only one. */
+    /** The network to put equipment in. Not asked while there is only one. */
     function fillNetworks(select, wanted) {
+        select.parentElement.hidden = graph.networks.length < 2;
         const known = byId(graph.networks, wanted);
         // Never falls back to another network by itself: the person chooses again.
         replaceChoices(select, [...(known ? [] : [['', 'Choose a network']]), ...sortedNetworks().map(network => [network.id, network.name])]);
         select.value = known ? String(known.id) : '';
     }
     function networkChoice(wanted) {
-        if (graph.networks.length < 2) return null;
         const select = choose('Network', []);
         select.dataset.networks = '';
         fillNetworks(select, wanted);
@@ -161,9 +161,34 @@
         map.panInside(spot, {paddingTopLeft: [50, 70], paddingBottomRight: phone ? [50, panel.offsetHeight + 125] : [390, 110]});
     }
 
+    /** While the network form covers a drawing, a new location or a cut, taps on the map wait. */
+    const paused = () => resume !== null && !panel.hidden && mode !== 'select';
+
+    /** Sets the open sheet aside, with what was typed in it, and returns how to bring it back. */
+    function setSheetAside() {
+        if (resume) resume();
+        const kept = {nodes: [...panel.childNodes], kind: panel.dataset.kind ?? '', compact: panel.classList.contains('compact'), hidden: panel.hidden, closed: reopen.hidden, spot: addSpot, mode, drawing};
+        return () => {
+            resume = null;
+            const same = mode === kept.mode && drawing === kept.drawing;
+            panel.hidden = !same || kept.hidden;
+            reopen.hidden = !same || kept.closed;
+            if (same) {
+                panel.replaceChildren(...kept.nodes);
+                panel.dataset.kind = kept.kind;
+                panel.classList.toggle('compact', kept.compact);
+                addSpot = kept.spot;
+                panel.querySelectorAll('[data-networks]').forEach(select => fillNetworks(select, select.value));
+            }
+            drawDraft();
+            renderHeader();
+        };
+    }
+
     function networkForm(network = null) {
-        setMode('select');
-        show(network ? 'Edit network' : 'New network', 'form');
+        const back = setSheetAside();
+        show(network ? 'Edit network' : 'New network', 'network');
+        resume = back;
         const name = field('Name', network?.name ?? ''), refused = node('p', '', 'notice');
         name.maxLength = 120; name.placeholder = 'For example, Market Area'; refused.hidden = true;
         // A refusal is about this form, so it is shown here. Anything else is handled as usual.
@@ -177,21 +202,24 @@
         panel.append(refused, button(network ? 'Save name' : 'Create network', () => attempt(async () => {
             const saved = network ? await send('renameNetwork', Number(network.id), name.value, Number(network.revision)) : await send('createNetwork', name.value);
             await reload();
-            panel.hidden = true;
-            openNetwork(Number(saved.id), {fit: !network});
+            resume?.();
+            // Equipment being added goes into the network that was just made for it.
+            if (!network && panel.dataset.kind === 'add') panel.querySelectorAll('[data-networks]').forEach(select => fillNetworks(select, saved.id));
+            openNetwork(Number(saved.id), {fit: !network && !drawing && !addSpot});
             notify(network ? 'Name saved.' : `${saved.name} created.`);
-        }), 'primary'), button('Cancel', () => { panel.hidden = true; renderHeader(); }));
+        }), 'primary'), button('Cancel', () => resume?.()));
         if (network) {
             const used = graph.places.some(place => Number(place.network_id) === Number(network.id)), last = graph.networks.length === 1;
             const remove = button('Delete network', () => attempt(async () => {
                 await send('deleteNetwork', Number(network.id), Number(network.revision));
-                panel.hidden = true; currentNetwork = null;
+                currentNetwork = null;
                 await reload();
+                resume?.();
                 openNetwork(null);
                 notify(`${network.name} deleted.`);
             }));
             remove.disabled = used || last;
-            panel.append(node('h3', 'Delete'), node('p', last ? 'Keep at least one network.' : used ? 'Move or delete everything in this network first.' : 'This network is empty and can be deleted.', 'quiet'), remove);
+            panel.append(node('h3', 'Delete'), node('p', last ? 'Keep at least one network.' : used ? 'Move or delete everything in this network first.' : canSeeCustomers ? 'This network is empty and can be deleted.' : 'Only an empty network can be deleted.', 'quiet'), remove);
         }
         renderHeader();
         name.focus();

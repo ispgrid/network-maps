@@ -55,7 +55,7 @@
     const basemapStyles = {light: @js(config('network-maps.basemap_style')), dark: @js(config('network-maps.basemap_style_dark'))};
     const isDark = () => document.documentElement.classList.contains('dark');
     const basemapAttribution = @js(config('network-maps.basemap_attribution'));
-    let mode = 'select', graph = null, shownPlaces = new Set(), addSpot = null, drawnFar = false, map = null, drawing = null, cutIds = [], simulation = null, trace = null, pendingCustomer = null, returnToCustomer = false;
+    let mode = 'select', graph = null, shownPlaces = new Set(), addSpot = null, resume = null, drawnFar = false, map = null, drawing = null, cutIds = [], simulation = null, trace = null, pendingCustomer = null, returnToCustomer = false;
     const notify = text => { message.textContent = text; message.hidden = false; };
     const node = (tag, text, className) => { const item = document.createElement(tag); if (text != null) item.textContent = text; if (className) item.className = className; return item; };
     const button = (text, fn, className) => { const b = node('button', text, className); b.type = 'button'; b.addEventListener('click', fn); return b; };
@@ -64,7 +64,7 @@
     const coreChoices = cable => { const colours=['Blue','Orange','Green','Brown','Slate','White','Red','Black','Yellow','Violet','Rose','Aqua']; return Array.from({length:Number(cable.cores)},(_,i)=>[i+1,`${i+1} ${colours[i%12]}${cable.cores>12?`, tube ${Math.floor(i/12)+1}`:''}`]); };
     const replaceChoices = (select, entries) => { select.replaceChildren(...entries.map(([value,text])=>{const option=node('option',text);option.value=value;return option;})); };
     /** What kind of sheet is open decides what switching network keeps: details and trace close, the rest stay. */
-    const show = (title, kind = 'details') => { panel.replaceChildren(); panel.dataset.kind = kind; panel.classList.remove('compact'); panel.hidden = false; reopen.hidden=true; emptyNote.hidden = true; const close = button('×', () => { panel.hidden = true; reopen.hidden=false; }, 'close'); close.setAttribute('aria-label', 'Close details'); panel.append(close); panel.append(node('h2', title)); if (addSpot && kind !== 'add') { addSpot = null; drawDraft(); } };
+    const show = (title, kind = 'details') => { resume = null; panel.replaceChildren(); panel.dataset.kind = kind; panel.classList.remove('compact'); panel.hidden = false; reopen.hidden=true; emptyNote.hidden = true; const close = button('×', () => { if (resume) return resume(); panel.hidden = true; reopen.hidden=false; }, 'close'); close.setAttribute('aria-label', 'Close details'); panel.append(close); panel.append(node('h2', title)); if (addSpot && kind !== 'add') { addSpot = null; drawDraft(); } };
     reopen.addEventListener('click',()=>{panel.hidden=false;reopen.hidden=true;});
     const send = async (method, ...values) => { const answer = await $wire[method](...values); if (answer?.error) throw Object.assign(new Error(answer.error), {refused: true, stale: answer.stale}); return answer?.result; };
     const handle = async fn => {
@@ -100,7 +100,7 @@
             const traced = tracedCables.includes(id);
             if (far && cable.kind === 'drop' && !selected && !traced && ![cable.from_place_id, cable.to_place_id].some(end => kept.has(Number(end)))) return;
             const line = L.polyline(points, {color:selected?'#b91c1c':traced?'#7c3aed':cable.kind==='feeder'?'#2563eb':cable.kind==='drop'?'#0d9488':'#ea850c',opacity:faded?.35:1,weight:traced?7:cable.kind==='drop'?3:5,dashArray:selected?'4 7':cable.kind==='drop'?'4 5':null});
-            line.on('click', event => { L.DomEvent.stopPropagation(event); if (mode === 'add') return addOnFibre(cable, points, event.latlng); if (mode === 'draw' || mode === 'edit-route') return tapMap(event.latlng); if (mode === 'cut') { const id=Number(cable.id); cutIds=cutIds.includes(id)?cutIds.filter(x=>x!==id):[...cutIds,id]; return runSimulation(); } cablePanel(cable); });
+            line.on('click', event => { L.DomEvent.stopPropagation(event); if (paused()) return; if (mode === 'add') return addOnFibre(cable, points, event.latlng); if (mode === 'draw' || mode === 'edit-route') return tapMap(event.latlng); if (mode === 'cut') { const id=Number(cable.id); cutIds=cutIds.includes(id)?cutIds.filter(x=>x!==id):[...cutIds,id]; return runSimulation(); } cablePanel(cable); });
             line.addTo(layers.cables);
             if (cable.name && !faded && (!far || NetworkView.cableNetworks(graph, cable).length > 1)) { const mid=points[Math.floor((points.length-1)/2)], labelMarker=L.marker(mid,{interactive:false,icon:L.divIcon({className:'',html:'<span class="nm-fibre-label"></span>',iconSize:null})}); labelMarker.on('add', function(){ const label=this.getElement()?.querySelector('.nm-fibre-label'); if(label) label.textContent=cable.name; }); labelMarker.addTo(layers.labels); }
         });
@@ -111,7 +111,7 @@
             const flag=simulation?.affected?.includes(id)?' affected':simulation?.unknown?.includes(id)?' unknown':kind==='customer'&&(!place.account||Number(place.account.status_id)!==1)?' inactive':'';
             shownPlaces.add(id);
             const icon=L.divIcon({className:'nm-marker',html:`<div class="nm-pin ${kind}${flag}">${kind==='pop'?'POP':kind==='closure'?'JC':kind==='splitter'?'FDB':''}</div>`,iconSize:[30,30],iconAnchor:[15,15]});
-            const marker=L.marker(point(place),{icon,opacity:faded?.5:1}).bindTooltip(String(place.name),{direction:'bottom'});
+            const marker=L.marker(point(place),{icon,opacity:faded?.5:1}).bindTooltip(node('span', place.name),{direction:'bottom'});
             marker.on('click', event => { L.DomEvent.stopPropagation(event); chooseNearby(place); });
             marker.addTo(layers.places);
         });
@@ -132,12 +132,13 @@
     async function reload() { graph = await $wire.snapshot(); checkOpenNetwork(); render(); }
 @include('network-maps::map.networks')
     function chooseNearby(place){
-        if(mode==='add'&&pendingCustomer){const customer=pendingCustomer;pendingCustomer=null;return addForm({lat:Number(place.latitude),lng:Number(place.longitude)},'customer',customer);}
+        if(paused())return;
+        if(mode==='add'&&pendingCustomer)return addForm({lat:Number(place.latitude),lng:Number(place.longitude)},'customer',pendingCustomer);
         const center=map.latLngToContainerPoint(point(place));
         const nearby=graph.places.filter(p=>shownPlaces.has(Number(p.id))).filter(p=>{const other=map.latLngToContainerPoint(point(p));return Math.hypot(center.x-other.x,center.y-other.y)<=24;});
         const activate=p=>{if(mode==='draw')drawPoint(p);else if(mode==='edit-route'&&p.kind==='pole'){drawing.waypoints.push({pole_id:Number(p.id),loop_metres:0});routeEditor();}else placePanel(p);};
         if(nearby.length<2)return activate(place);
-        show('Choose equipment here');nearby.forEach(p=>panel.append(button(`${p.name} (${kindNames[p.kind] ?? p.kind})`,()=>activate(p),'nm-result')));
+        show('Choose equipment here',drawing?'form':'details');nearby.forEach(p=>panel.append(button(`${p.name} (${kindNames[p.kind] ?? p.kind})`,()=>activate(p),'nm-result')));
     }
     function setMode(next) { mode=next; drawing=null; addSpot=null; const marked=trace||simulation; trace=null; if(next!=='cut'){cutIds=[];simulation=null;if(panel.dataset.kind==='cut'){panel.hidden=true;reopen.hidden=true;}} root.querySelectorAll('[data-mode]').forEach(b=>b.classList.toggle('active',b.dataset.mode===next)); if (graph) { if (marked) render(); else renderHeader(); } drawDraft(); }
     function nearestOnRoute(points, latlng) {
@@ -147,7 +148,9 @@
     }
     function addOnFibre(cable, points, latlng) { return pendingCustomer ? tapMap(latlng) : addForm(nearestOnRoute(points, latlng), cable.kind==='drop'?'pole':'closure'); }
     function tapMap(latlng) {
-        if(mode==='add'){addForm(latlng,'pole',pendingCustomer);pendingCustomer=null;}
+        if(paused())return;
+        // The customer is kept until saved or cancelled, so a second tap corrects the spot.
+        if(mode==='add')addForm(latlng,'pole',pendingCustomer);
         else if(mode==='draw'&&!drawing)notify('Tap the equipment where the cable starts.');
         else if(mode==='draw'){drawing.waypoints.push({latitude:latlng.lat,longitude:latlng.lng,loop_metres:0});drawSheet();}
         else if(mode==='edit-route'&&drawing){drawing.waypoints.push({latitude:latlng.lat,longitude:latlng.lng,loop_metres:0});routeEditor();}
@@ -155,13 +158,13 @@
     function addForm(latlng, chosenKind='pole', account=null, mountedPole=null) {
         show(account ? 'Set customer location' : 'Add equipment', 'add');
         const network=mountedPole||account?.place?null:networkChoice(currentNetwork ?? NetworkView.nearest(graph,Number(latlng.lat),Number(latlng.lng)));
-        if(network&&currentNetwork===null&&graph.places.length)panel.append(node('p','Filled in from the nearest equipment. Change it if that is wrong.','quiet'));
+        if(network&&graph.networks.length>1&&currentNetwork===null&&graph.places.length)panel.append(node('p','Filled in from the nearest equipment. Change it if that is wrong.','quiet'));
         const kind=choose('Type',account?[['customer','Customer']]:[['pole','Pole'],['pop','POP'],['closure','Joint closure'],['splitter','Splitter box']]); kind.value=account?'customer':chosenKind;
         const name=field('Name',account?.name || ''), latitude=field('Latitude',latlng.lat,'number'), longitude=field('Longitude',latlng.lng,'number');
         latitude.step=longitude.step='0.0000001';
         if(mountedPole)panel.append(node('p',`Follows ${mountedPole.name}`));
-        panel.append(button('Save location',()=>handle(async()=>{ const existing=account?.place; const saved=await send('savePlace',{network_id:Number(network?.value ?? mountedPole?.network_id ?? graph.networks[0].id),kind:kind.value,name:name.value,latitude:latitude.value,longitude:longitude.value,account_id:account?.id ?? null,mounted_on_id:mountedPole && ['closure','splitter'].includes(kind.value) ? Number(mountedPole.id) : null},existing?.id ?? null,existing?.revision ?? null); if(account && returnToCustomer){window.location.assign(account.return_url);return;} await reload(); setMode('select'); if(['closure','splitter'].includes(saved.kind))placePanel(byId(graph.places,saved.id));else panel.hidden=true; notify('Location saved.'); }), 'primary'));
-        panel.append(button('Cancel',()=>{if(account && returnToCustomer){window.location.assign(account.return_url);return;}setMode('select');panel.hidden=true;}));
+        panel.append(button('Save location',()=>handle(async()=>{ const existing=account?.place; const saved=await send('savePlace',{network_id:Number(network?.value ?? mountedPole?.network_id ?? graph.networks[0].id),kind:kind.value,name:name.value,latitude:latitude.value,longitude:longitude.value,account_id:account?.id ?? null,mounted_on_id:mountedPole && ['closure','splitter'].includes(kind.value) ? Number(mountedPole.id) : null},existing?.id ?? null,existing?.revision ?? null); if(account && returnToCustomer){window.location.assign(account.return_url);return;} await reload(); if(account)pendingCustomer=null; setMode('select'); if(['closure','splitter'].includes(saved.kind))placePanel(byId(graph.places,saved.id));else panel.hidden=true; notify('Location saved.'); }), 'primary'));
+        panel.append(button('Cancel',()=>{if(account && returnToCustomer){window.location.assign(account.return_url);return;}pendingCustomer=null;setMode('select');panel.hidden=true;}));
         addSpot=[Number(latlng.lat),Number(latlng.lng)];drawDraft();keepVisible(addSpot);
     }
     function placePanel(place) {

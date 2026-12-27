@@ -84,8 +84,8 @@ it('reports a clash that only the database sees', function () {
         $this->database->getConnection()->statement("CREATE TRIGGER clash_{$change} BEFORE {$change} ON network_map_networks BEGIN SELECT RAISE(ABORT, 'UNIQUE constraint failed: network_map_networks.name'); END");
     }
 
-    expect(fn () => $this->store->create('José'))->toThrow(InvalidArgumentException::class, 'There is already a network with this name.');
-    expect(fn () => $this->store->rename($this->south, 'José', 1))->toThrow(InvalidArgumentException::class, 'There is already a network with this name.');
+    expect(fn () => $this->store->create('JosÃ©'))->toThrow(InvalidArgumentException::class, 'There is already a network with this name.');
+    expect(fn () => $this->store->rename($this->south, 'JosÃ©', 1))->toThrow(InvalidArgumentException::class, 'There is already a network with this name.');
 });
 
 it('deletes only an empty network that is not the last', function () {
