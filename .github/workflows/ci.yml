@@ -1,0 +1,56 @@
+name: CI
+
+# The add-on is tested inside an ISPGrid checkout (master), the way the README's Develop section does it.
+# The weekly run catches a change in ISPGrid that breaks the add-on.
+on:
+  push:
+    branches: [master]
+  pull_request:
+  schedule:
+    - cron: '30 3 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # Your package name, as in composer.json
+  ADDON: ispgrid/network-maps
+
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: addon
+          persist-credentials: false
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ispgrid/ispgrid
+          ref: master
+          path: core
+          persist-credentials: false
+
+      - uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240 # v2
+        with:
+          php-version: '8.5'
+          extensions: mbstring, pdo_mysql, zip, intl
+          coverage: none
+
+      - name: Install ISPGrid with the add-on
+        working-directory: core
+        run: |
+          composer install --no-interaction --prefer-dist --no-progress
+          composer config repositories.addon '{"type": "path", "url": "../addon", "options": {"symlink": true}}'
+          composer require "$ADDON:@dev" --no-interaction --no-progress
+
+      - name: Code style
+        working-directory: core
+        run: vendor/bin/pint --test ../addon/src ../addon/tests
+
+      - name: Tests
+        working-directory: core
+        run: php vendor/bin/pest --test-directory="vendor/$ADDON/tests" "vendor/$ADDON/tests"

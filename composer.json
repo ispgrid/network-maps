@@ -1,0 +1,21 @@
+{
+    "name": "ispgrid/network-maps",
+    "description": "Fibre network mapping for ISPGrid.",
+    "type": "library",
+    "license": "MIT",
+    "require": {
+        "php": "^8.4"
+    },
+    "autoload": {
+        "psr-4": {
+            "Ispgrid\\NetworkMaps\\": "src/"
+        }
+    },
+    "extra": {
+        "ispgrid": {
+            "name": "Network Maps",
+            "core": ["0.1"],
+            "providers": ["Ispgrid\\NetworkMaps\\NetworkMapsServiceProvider"]
+        }
+    }
+}
