@@ -51,6 +51,9 @@ jobs:
         working-directory: core
         run: vendor/bin/pint --test ../addon/src ../addon/tests
 
+      - name: Browser rules
+        run: node --test addon/tests/js/networks.test.mjs
+
       - name: Tests
         working-directory: core
         run: php vendor/bin/pest --test-directory="vendor/$ADDON/tests" "vendor/$ADDON/tests"

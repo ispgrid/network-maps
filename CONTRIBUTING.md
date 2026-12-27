@@ -11,6 +11,7 @@ composer config repositories.network-maps path /path/to/ispgrid-network-maps
 composer require ispgrid/network-maps:@dev
 php vendor/bin/pest --test-directory=vendor/ispgrid/network-maps/tests vendor/ispgrid/network-maps/tests
 php vendor/bin/pint --test vendor/ispgrid/network-maps/src vendor/ispgrid/network-maps/tests
+node --test vendor/ispgrid/network-maps/tests/js/networks.test.mjs
 ```
 
 Keep the host checkout's temporary Composer changes out of commits.
