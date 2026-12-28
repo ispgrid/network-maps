@@ -100,5 +100,19 @@ const NetworkView = (() => {
         return ids[0] !== ids[1] && from && to ? `Link ${from} to ${to}` : '';
     }
 
-    return {cableNetworks, shown, exits, counts, nearest, hull, group, search, linkName};
+    // The standard fibre order. It starts again in each tube of twelve.
+    const colours = [['Blue', '#1d6fe0'], ['Orange', '#f97316'], ['Green', '#16a34a'], ['Brown', '#8b4513'], ['Slate', '#7c8794'], ['White', '#ffffff'],
+        ['Red', '#dc2626'], ['Black', '#000000'], ['Yellow', '#facc15'], ['Violet', '#7c3aed'], ['Rose', '#f9a8d4'], ['Aqua', '#22d3ee']];
+    function core(number, cores) {
+        const index = Number(number) - 1, [name, hex] = colours[index % 12];
+        return {name, hex, label: `${index + 1} ${name}${Number(cores) > 12 ? `, tube ${Math.floor(index / 12) + 1}` : ''}`};
+    }
+
+    /** Cores of a cable that nothing is joined to yet at this place, by a splice or a splitter. */
+    function freeCores(graph, placeId, cable) {
+        const taken = new Set(graph.core_ends.filter(end => Number(end.place_id) === Number(placeId) && Number(end.cable_id) === Number(cable.id)).map(end => Number(end.core_number)));
+        return Array.from({length: Number(cable.cores)}, (_, index) => index + 1).filter(number => !taken.has(number));
+    }
+
+    return {core, freeCores, cableNetworks, shown, exits, counts, nearest, hull, group, search, linkName};
 })();

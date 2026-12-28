@@ -101,3 +101,22 @@ test('customers are grouped by network, in name order', () => {
     const groups = NetworkView.group(graph, [21, 13]);
     assert.deepEqual(groups.map(entry => [entry.network.name, entry.placeIds]), [['North', [13]], ['South', [21]]]);
 });
+
+test('a core has its standard colour, and a tube in larger cables', () => {
+    const names = Array.from({ length: 12 }, (_, index) => NetworkView.core(index + 1, 12).name);
+    assert.deepEqual(names, ['Blue', 'Orange', 'Green', 'Brown', 'Slate', 'White', 'Red', 'Black', 'Yellow', 'Violet', 'Rose', 'Aqua']);
+    assert.equal(new Set(Array.from({ length: 12 }, (_, index) => NetworkView.core(index + 1, 12).hex)).size, 12);
+    assert.equal(NetworkView.core(1, 12).label, '1 Blue');
+    assert.equal(NetworkView.core('13', '24').label, '13 Blue, tube 2');
+    assert.equal(NetworkView.core(24, 24).label, '24 Aqua, tube 2');
+    assert.equal(NetworkView.core(13, 24).hex, NetworkView.core(1, 24).hex);
+});
+
+test('free cores leave out every core already joined at that place', () => {
+    const cable = { id: 5, cores: 4 }, joined = { core_ends: [
+        { place_id: '9', cable_id: '5', core_number: '1' }, { place_id: 9, cable_id: 5, core_number: 3, role: 'input' },
+        { place_id: 8, cable_id: 5, core_number: 2 }, { place_id: 9, cable_id: 6, core_number: 4 },
+    ] };
+    assert.deepEqual(NetworkView.freeCores(joined, 9, cable), [2, 4]);
+    assert.deepEqual(NetworkView.freeCores({ core_ends: [1, 2, 3, 4].map(core_number => ({ place_id: 9, cable_id: 5, core_number })) }, 9, cable), []);
+});

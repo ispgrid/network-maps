@@ -32,7 +32,7 @@
         if (!points.length) return;
         const phone = root.clientWidth <= 760, open = !panel.hidden;
         const top = currentNetwork === null && !open ? 90 : 45;
-        map.fitBounds(points, {maxZoom, paddingTopLeft: [55, top], paddingBottomRight: [open && !phone ? 375 : 45, phone ? (open ? panel.offsetHeight + 115 : 135) : 95]});
+        map.fitBounds(points, {maxZoom, paddingTopLeft: [55, top], paddingBottomRight: [open && !phone ? panel.offsetWidth + 35 : 45, phone ? (open ? panel.offsetHeight + 115 : 135) : 95]});
     }
     function fitNetwork() {
         const ends = NetworkView.exits(graph, currentNetwork).map(exit => exit.placeId);
@@ -142,10 +142,13 @@
         panel.append(node('p', 'Its cables stay connected.', 'quiet'), move);
     }
 
-    /** Names of customers a cut concerns, under their network when there are several. */
-    function customerList(ids) {
-        const groups = NetworkView.group(graph, ids), list = names => { const items = node('ul'); names.forEach(name => items.append(node('li', name))); return items; };
-        groups.forEach(({network, placeIds}) => { if (graph.networks.length > 1) panel.append(node('p', `${network.name}: ${placeIds.length}`)); panel.append(list(placeIds.map(id => byId(graph.places, id).name))); });
+    /** Customers a cut concerns, marked as on the map, under their network when there are several. */
+    function customerList(ids, mark) {
+        const list = names => { const items = node('ul', null, 'nm-customers'); names.forEach(name => { const item = node('li'); item.append(node('i', null, `nm-dot ${mark}`), name); items.append(item); }); return items; };
+        NetworkView.group(graph, ids).forEach(({network, placeIds}) => {
+            if (graph.networks.length > 1) { const title = node('h4', `${network.name} `); title.append(node('span', String(placeIds.length), 'nm-count')); panel.append(title); }
+            panel.append(list(placeIds.map(id => byId(graph.places, id).name)));
+        });
         const unknown = ids.filter(id => !byId(graph.places, id));
         if (unknown.length) panel.append(list(unknown.map(() => 'Customer unavailable')));
     }
@@ -158,7 +161,7 @@
     /** Moves the map just enough to keep a spot clear of the open sheet and the tools. */
     function keepVisible(spot) {
         const phone = root.clientWidth <= 760;
-        map.panInside(spot, {paddingTopLeft: [50, 70], paddingBottomRight: phone ? [50, panel.offsetHeight + 125] : [390, 110]});
+        map.panInside(spot, {paddingTopLeft: [50, 70], paddingBottomRight: phone ? [50, panel.offsetHeight + 125] : [panel.offsetWidth + 50, 110]});
     }
 
     /** While the network form covers a drawing, a new location or a cut, taps on the map wait. */

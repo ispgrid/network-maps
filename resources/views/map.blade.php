@@ -16,6 +16,7 @@
         <div id="nm-empty" class="nm-empty" hidden></div>
         <div id="nm-message" class="nm-message" role="status" hidden></div>
         <aside id="nm-panel" class="nm-panel" aria-label="{{ __('Map details') }}" hidden></aside>
+        <div id="nm-grip" class="nm-grip" role="separator" aria-orientation="vertical" aria-controls="nm-panel" aria-label="{{ __('Width of the details window') }}" title="{{ __('Drag to change the width. Double-click to reset.') }}" tabindex="0"></div>
         <button id="nm-reopen" class="nm-reopen" type="button" hidden>{{ __('Show details') }}</button>
         <nav class="nm-dock" aria-label="{{ __('Map tools') }}">
             <button type="button" data-mode="select">{{ __('Select') }}</button>
@@ -61,8 +62,49 @@
     const button = (text, fn, className) => { const b = node('button', text, className); b.type = 'button'; b.addEventListener('click', fn); return b; };
     const field = (label, value, type = 'text') => { const l = node('label', label); const input = document.createElement('input'); input.type = type; input.value = value ?? ''; l.append(input); panel.append(l); return input; };
     const choose = (label, entries) => { const l = node('label', label), select = document.createElement('select'); entries.forEach(([value, text]) => { const option = node('option', text); option.value = value; select.append(option); }); l.append(select); panel.append(l); return select; };
-    const coreChoices = cable => { const colours=['Blue','Orange','Green','Brown','Slate','White','Red','Black','Yellow','Violet','Rose','Aqua']; return Array.from({length:Number(cable.cores)},(_,i)=>[i+1,`${i+1} ${colours[i%12]}${cable.cores>12?`, tube ${Math.floor(i/12)+1}`:''}`]); };
-    const replaceChoices = (select, entries) => { select.replaceChildren(...entries.map(([value,text])=>{const option=node('option',text);option.value=value;return option;})); };
+    const coreChoices = (cable, numbers = null) => (numbers ?? Array.from({length:Number(cable.cores)},(_,i)=>i+1)).map(number=>[number,NetworkView.core(number,cable.cores).label]);
+    /** A core as its colour and name, with the ring that keeps white and black visible in both themes. */
+    const dotted = (number, text) => { const mark = node('span', null, 'nm-core'), dot = node('i'); dot.style.background = NetworkView.core(number, 1).hex; mark.append(dot, text); return mark; };
+    const coreMark = (number, cable) => dotted(number, NetworkView.core(number, cable?.cores).label);
+    const coreName = (cableId, number) => { const cable = byId(graph.cables, cableId), text = node('span', null, 'nm-end'); text.append(coreMark(number, cable), node('span', ` in ${cable?.name || 'fibre'}`, 'quiet')); return text; };
+    /** A part of a sheet. The tone follows the map: 'bad' is affected, 'warn' is not known. */
+    const section = (title, about = '', tone = '') => { panel.append(node('h3', title, tone)); if (about) panel.append(node('p', about)); };
+    /** One line of a list, with its button at the right. */
+    const lineOf = (parts, action) => { const line = node('div', null, 'nm-line'), text = node('div'); text.append(...parts); line.append(text); if (action) line.append(action); return line; };
+    /** Names with their values. A value is text or a ready element. */
+    const facts = entries => { const list = node('dl'); entries.forEach(([name, value]) => { const detail = node('dd'); detail.append(value); list.append(node('dt', name), detail); }); panel.append(list); };
+    /**
+     * A list of cores with their colours, which a normal dropdown cannot show. The hidden dropdown still holds the
+     * choice, so it is read and refilled like any other.
+     */
+    const chooseCore = (label, cable, numbers = null) => {
+        const select = choose(label, coreChoices(cable, numbers)), box = node('div', null, 'nm-core-field'), title = node('span', label), list = node('div', null, 'nm-core-list');
+        const open = button('', () => toggle(list.hidden));
+        const toggle = shown => { list.hidden = !shown; open.setAttribute('aria-expanded', String(shown)); if (shown) { const chosen = list.querySelector('[aria-selected=true]') ?? list.firstChild; chosen?.focus(); list.scrollIntoView({block: 'nearest'}); } };
+        select.paint = () => {
+            const chosen = select.options[select.selectedIndex];
+            open.replaceChildren(chosen ? dotted(chosen.value, chosen.textContent) : 'No free cores');
+            open.setAttribute('aria-label', `${label}: ${chosen?.textContent ?? 'none'}`);
+            list.replaceChildren(...[...select.options].map(option => {
+                const item = button('', () => { select.value = option.value; select.dispatchEvent(new Event('change')); toggle(false); open.focus(); });
+                item.append(dotted(option.value, option.textContent)); item.setAttribute('role', 'option'); item.setAttribute('aria-selected', String(option === chosen)); item.tabIndex = -1; return item;
+            }));
+        };
+        open.setAttribute('aria-haspopup', 'listbox'); list.setAttribute('role', 'listbox'); list.setAttribute('aria-label', label);
+        box.closeList = () => toggle(false);
+        box.addEventListener('keydown', event => {
+            if (event.key === 'Escape' && !list.hidden) { event.stopPropagation(); toggle(false); open.focus(); return; }
+            const step = {ArrowDown: 1, ArrowUp: -1}[event.key]; if (!step) return;
+            event.preventDefault();
+            if (list.hidden) return toggle(true);
+            const items = [...list.children]; items[Math.max(0, Math.min(items.length - 1, items.indexOf(document.activeElement) + step))].focus();
+        });
+        select.parentElement.replaceWith(box); select.hidden = true; box.append(title, select, open, list);
+        select.addEventListener('change', select.paint); select.paint(); toggle(false);
+        return select;
+    };
+    root.addEventListener('pointerdown', event => root.querySelectorAll('.nm-core-field').forEach(box => { if (!box.contains(event.target)) box.closeList(); }));
+    const replaceChoices = (select, entries) => { select.replaceChildren(...entries.map(([value,text])=>{const option=node('option',text);option.value=value;return option;})); select.paint?.(); };
     /** What kind of sheet is open decides what switching network keeps: details and trace close, the rest stay. */
     const show = (title, kind = 'details') => { resume = null; panel.replaceChildren(); panel.dataset.kind = kind; panel.classList.remove('compact'); panel.hidden = false; reopen.hidden=true; emptyNote.hidden = true; const close = button('×', () => { if (resume) return resume(); panel.hidden = true; reopen.hidden=false; }, 'close'); close.setAttribute('aria-label', 'Close details'); panel.append(close); panel.append(node('h2', title)); if (addSpot && kind !== 'add') { addSpot = null; drawDraft(); } };
     reopen.addEventListener('click',()=>{panel.hidden=false;reopen.hidden=true;});
@@ -131,6 +173,7 @@
     }
     async function reload() { graph = await $wire.snapshot(); checkOpenNetwork(); render(); }
 @include('network-maps::map.networks')
+@include('network-maps::map.sheet')
     function chooseNearby(place){
         if(paused())return;
         if(mode==='add'&&pendingCustomer)return addForm({lat:Number(place.latitude),lng:Number(place.longitude)},'customer',pendingCustomer);
@@ -168,16 +211,15 @@
         addSpot=[Number(latlng.lat),Number(latlng.lng)];drawDraft();keepVisible(addSpot);
     }
     function placePanel(place) {
-        show(place.name); panel.append(node('p',`${kindNames[place.kind] ?? place.kind} in ${networkName(Number(place.network_id))}`)); if(currentNetwork!==Number(place.network_id))panel.append(openButton(Number(place.network_id)));
-        if(place.kind==='customer' && place.account) {const labels={1:'Active',2:'Inactive',3:'Suspended',4:'Terminated'};panel.append(node('p',`Account: ${place.account.username}, ${labels[place.account.status_id] || 'unknown'}`));if(place.account.expiry)panel.append(node('p',`Expiry: ${place.account.expiry}`));}
-        panel.append(node('p',`${Number(place.latitude).toFixed(7)}, ${Number(place.longitude).toFixed(7)}`));
+        show(place.name); const about=[['Type',kindNames[place.kind] ?? place.kind],['Network',networkName(Number(place.network_id))]];if(place.kind==='customer' && place.account){const labels={1:'Active',2:'Inactive',3:'Suspended',4:'Terminated'};about.push(['Username',place.account.username],['Account',node('span',labels[place.account.status_id] || 'Unknown',Number(place.account.status_id)===1?'nm-tag good':'nm-tag')]);if(place.account.expiry)about.push(['Expiry',place.account.expiry]);}about.push(['Location',`${Number(place.latitude).toFixed(7)}, ${Number(place.longitude).toFixed(7)}`]);facts(about);
+        if(currentNetwork!==Number(place.network_id))panel.append(openButton(Number(place.network_id)));
         if(place.kind==='customer' && canSeeCustomers) panel.append(button('Trace to POP',()=>handle(async()=>{trace=await $wire.traceCustomer(Number(place.id));render();showTrace(place,trace);fitTo(trace.trace.hops.flatMap(hop=>{const cable=byId(graph.cables,hop.cable_id);return cable?cablePoints(cable):[];}));}),'primary'));
         if(canEdit) panel.append(button('Edit details',()=>editPlace(place)));
         if(canEdit && place.kind==='pole') {
             panel.append(button('Mount joint closure',()=>addForm({lat:Number(place.latitude),lng:Number(place.longitude)},'closure',null,place)));
             panel.append(button('Mount splitter box',()=>addForm({lat:Number(place.latitude),lng:Number(place.longitude)},'splitter',null,place)));
         }
-        if(canEdit)panel.append(button('Delete equipment',()=>{if(confirm('Delete this equipment? Connected fibre ends will be kept where possible.'))handle(async()=>{await send('deletePlace',Number(place.id),Number(place.revision));await reload();panel.hidden=true;notify('Equipment deleted.');});}));
+        if(canEdit)panel.append(button('Delete equipment',()=>{if(confirm('Delete this equipment? Connected fibre ends will be kept where possible.'))handle(async()=>{await send('deletePlace',Number(place.id),Number(place.revision));await reload();panel.hidden=true;notify('Equipment deleted.');});},'danger'));
         movePanel(place);
         if(place.kind==='closure' && canEdit) {cutInPanel(place);splicePanel(place);}
         if((place.kind==='closure'||place.kind==='splitter') && canEdit) splitterPanel(place);
@@ -190,16 +232,16 @@
         panel.append(button('Cancel',()=>placePanel(place)));
     }
     function cablePanel(cable) {
-        show(cable.name || 'Fibre'); panel.append(node('p',`${cable.kind}, ${cable.cores} cores`)); panel.append(node('p',`${byId(graph.places,cable.from_place_id)?.name || 'Unknown'} to ${byId(graph.places,cable.to_place_id)?.name || 'Unknown'}`));
+        show(cable.name || 'Fibre'); facts([['Type',{feeder:'Feeder',distribution:'Distribution',drop:'Drop'}[cable.kind] ?? cable.kind],['Cores',String(cable.cores)],['From',byId(graph.places,cable.from_place_id)?.name || 'Unknown'],['To',byId(graph.places,cable.to_place_id)?.name || 'Unknown']]);
         const inside=NetworkView.cableNetworks(graph,cable);if(inside.length>1)panel.append(node('p',`Runs between ${listNames(inside.map(networkName))}. It is one cable, shown in both.`,'notice'));inside.filter(id=>id!==currentNetwork).forEach(id=>panel.append(openButton(id)));
-        if(canEdit)panel.append(button('Delete fibre',()=>{if(confirm('Delete this fibre and its connections? Other fibres will be kept.'))handle(async()=>{await send('deleteCable',Number(cable.id),Number(cable.revision));await reload();panel.hidden=true;notify('Fibre deleted.');});}));
         if(canEdit)panel.append(button('Edit fibre',()=>editCable(cable)));
         if(canEdit)panel.append(button('Edit route and pole loops',()=>{setMode('edit-route');drawing={cable,waypoints:graph.waypoints.filter(w=>Number(w.cable_id)===Number(cable.id)).sort((a,b)=>a.position-b.position).map(w=>({pole_id:w.pole_id?Number(w.pole_id):null,latitude:w.latitude,longitude:w.longitude,loop_metres:Number(w.loop_metres)}))};routeEditor();}));
+        if(canEdit)panel.append(button('Delete fibre',()=>{if(confirm('Delete this fibre and its connections? Other fibres will be kept.'))handle(async()=>{await send('deleteCable',Number(cable.id),Number(cable.revision));await reload();panel.hidden=true;notify('Fibre deleted.');});},'danger'));
         const atPop=[cable.from_place_id,cable.to_place_id].some(id=>byId(graph.places,id)?.kind==='pop');
         if(canEdit && atPop){
-            panel.append(node('h3','POP PON assignments'));let assignments={};try{assignments=JSON.parse(cable.pon_cores||'{}');}catch(error){panel.append(node('p','PON assignments could not be read.','notice'));return;}
-            Object.entries(assignments).forEach(([port,core])=>{const row=node('p',`PON ${port}: core ${core}`);row.append(button('Remove',()=>handle(async()=>{delete assignments[port];await send('savePons',Number(cable.id),assignments,Number(cable.revision));await reload();cablePanel(byId(graph.cables,cable.id));})));panel.append(row);});
-            const pon=field('PON number',1,'number'),core=choose('Fibre core',coreChoices(cable));pon.min=1;pon.max=256;
+            section('POP PON assignments');let assignments={};try{assignments=JSON.parse(cable.pon_cores||'{}');}catch(error){panel.append(node('p','PON assignments could not be read.','notice'));return;}
+            Object.entries(assignments).forEach(([port,core])=>{panel.append(lineOf([node('b',`PON ${port} `),node('span','core ','quiet'),coreMark(core,cable)],button('Remove',()=>handle(async()=>{delete assignments[port];await send('savePons',Number(cable.id),assignments,Number(cable.revision));await reload();cablePanel(byId(graph.cables,cable.id));}))));});
+            const pon=field('PON number',1,'number'),core=chooseCore('Fibre core',cable);pon.min=1;pon.max=256;
             panel.append(button('Assign PON',()=>handle(async()=>{assignments[Number(pon.value)]=Number(core.value);await send('savePons',Number(cable.id),assignments,Number(cable.revision));await reload();cablePanel(byId(graph.cables,cable.id));}),'primary'));
         }
         if(mode==='cut') panel.append(button('Simulate cut',()=>{cutIds=[...new Set([...cutIds,Number(cable.id)])];runSimulation();}));
@@ -217,19 +259,21 @@
         panel.append(button('Cancel',()=>{setMode('select');cablePanel(cable);}));
     }
     function splicePanel(place) {
-        panel.append(node('h3','Splices'));
+        section('Splices');
         const attached=graph.cables.filter(c=>Number(c.from_place_id)===Number(place.id)||Number(c.to_place_id)===Number(place.id));
         graph.connections.filter(c=>Number(c.place_id)===Number(place.id)&&c.kind==='splice').forEach(connection=>{
             const ends=graph.core_ends.filter(e=>Number(e.connection_id)===Number(connection.id));
-            const row=node('p',ends.map(e=>`${byId(graph.cables,e.cable_id)?.name || 'Fibre'} core ${e.core_number}`).join(' to '));
-            row.append(button('Remove',()=>handle(async()=>{await send('removeSplice',Number(place.id),Number(connection.id),Number(place.revision));await reload();placePanel(byId(graph.places,place.id));}))); panel.append(row);
+            panel.append(lineOf(ends.map(e=>coreName(e.cable_id,e.core_number)),button('Remove',()=>handle(async()=>{await send('removeSplice',Number(place.id),Number(connection.id),Number(place.revision));await reload();placePanel(byId(graph.places,place.id));}))));
         });
         if(attached.length<2){panel.append(node('p','Two fibres need to end at this closure.'));return;}
-        const a=choose('First fibre',attached.map(c=>[c.id,c.name || `Fibre ${c.id}`]));
-        const ac=choose('First core',coreChoices(attached[0]));
-        const b=choose('Second fibre',attached.map(c=>[c.id,c.name || `Fibre ${c.id}`]));b.value=String(attached[1].id);
-        const bc=choose('Second core',coreChoices(attached[1]));
-        const update=(c,s)=>replaceChoices(s,coreChoices(byId(attached,c.value)));a.onchange=()=>update(a,ac);b.onchange=()=>update(b,bc);
+        // Only what can still be joined is offered. With no free pair left there is nothing to add.
+        const free=c=>NetworkView.freeCores(graph,place.id,c),open=attached.filter(c=>free(c).length);
+        if(open.length<2){panel.append(node('p',open.length?'No free cores left to splice between two fibres.':'All cores are spliced.','quiet'));return;}
+        const a=choose('First fibre',open.map(c=>[c.id,c.name || `Fibre ${c.id}`]));
+        const ac=chooseCore('First core',open[0],free(open[0]));
+        const b=choose('Second fibre',open.map(c=>[c.id,c.name || `Fibre ${c.id}`]));b.value=String(open[1].id);
+        const bc=chooseCore('Second core',open[1],free(open[1]));
+        const update=(c,s)=>{const cable=byId(open,c.value);replaceChoices(s,coreChoices(cable,free(cable)));};a.onchange=()=>update(a,ac);b.onchange=()=>update(b,bc);
         panel.append(button('Add splice',()=>handle(async()=>{await send('splice',Number(place.id),Number(a.value),Number(ac.value),Number(b.value),Number(bc.value),Number(place.revision));await reload();placePanel(byId(graph.places,place.id));}),'primary'));
         panel.append(button('Splice matching cores',()=>handle(async()=>{const result=await send('spliceMatching',Number(place.id),Number(a.value),Number(b.value),Number(place.revision));await reload();placePanel(byId(graph.places,place.id));notify(`${result.added} added, ${result.skipped} occupied cores skipped.`);}))); 
     }
@@ -237,7 +281,7 @@
         const nearSegment=(p,a,b)=>{const scale=111320,cos=Math.cos(p[0]*Math.PI/180),x=(p[1]-a[1])*cos*scale,y=(p[0]-a[0])*scale,dx=(b[1]-a[1])*cos*scale,dy=(b[0]-a[0])*scale,t=Math.max(0,Math.min(1,(x*dx+y*dy)/(dx*dx+dy*dy||1)));return Math.hypot(x-t*dx,y-t*dy)<=3;};
         const passing=graph.cables.filter(c=>{if(c.kind==='drop'||Number(c.from_place_id)===Number(place.id)||Number(c.to_place_id)===Number(place.id))return false;if(place.mounted_on_id)return graph.waypoints.some(w=>Number(w.cable_id)===Number(c.id)&&Number(w.pole_id)===Number(place.mounted_on_id));const points=cablePoints(c);return points.slice(1).some((p,i)=>nearSegment(point(place),points[i],p));});
         if(!passing.length)return;
-        panel.append(node('h3','Passing fibres'));
+        section('Passing fibres');
         passing.forEach(cable=>panel.append(button(`Cut in ${cable.name || 'fibre'}`,()=>cutInForm(place,cable))));
     }
     function cutInForm(place,cable){
@@ -247,14 +291,13 @@
         panel.append(button('Cancel',()=>placePanel(place)));
     }
     function splitterPanel(place) {
-        panel.append(node('h3',place.kind==='closure'?'Splitters inside':'Splitter connections'));
+        section(place.kind==='closure'?'Splitters inside':'Splitter connections');
         const splitters=graph.connections.filter(c=>Number(c.place_id)===Number(place.id)&&c.kind==='splitter');
         const attached=graph.cables.filter(c=>Number(c.from_place_id)===Number(place.id)||Number(c.to_place_id)===Number(place.id));
         splitters.forEach((splitter,index)=>{
-            panel.append(node('p',`Splitter ${index+1}, 1:${splitter.ratio}`));
+            panel.append(node('h4',`Splitter ${index+1}, 1:${splitter.ratio}`));
             graph.core_ends.filter(e=>Number(e.connection_id)===Number(splitter.id)).forEach(end=>{
-                const row=node('p',`${end.role}${end.port_number?' '+end.port_number:''}: ${byId(graph.cables,end.cable_id)?.name||'Fibre'} core ${end.core_number}`);
-                row.append(button('Remove',()=>handle(async()=>{await send('removeSplitterAssignment',Number(place.id),Number(splitter.id),Number(end.id),Number(place.revision));await reload();placePanel(byId(graph.places,place.id));})));panel.append(row);
+                panel.append(lineOf([node('b',`${end.role==='input'?'Input':'Output'}${end.port_number?' '+end.port_number:''}`),coreName(end.cable_id,end.core_number)],button('Remove',()=>handle(async()=>{await send('removeSplitterAssignment',Number(place.id),Number(splitter.id),Number(end.id),Number(place.revision));await reload();placePanel(byId(graph.places,place.id));}))));
             });
             const outputs=graph.core_ends.filter(e=>Number(e.connection_id)===Number(splitter.id)&&e.role==='output'&&e.port_number);
             if(place.kind==='splitter'&&outputs.length>=2){
@@ -263,7 +306,7 @@
                 panel.append(button('Swap ports',()=>handle(async()=>{await send('swapSplitterPorts',Number(place.id),Number(splitter.id),Number(first.value),Number(second.value),Number(place.revision));await reload();placePanel(byId(graph.places,place.id));notify('Customer ports swapped.');})));
             }
             if(attached.length){
-                const role=choose('Connection',[['input','Input'],['output','Output']]),port=field('Output port',1,'number'),cable=choose('Fibre',attached.map(c=>[c.id,c.name||`Fibre ${c.id}`])),core=choose('Core',coreChoices(attached[0]));port.min=1;port.max=splitter.ratio;cable.onchange=()=>replaceChoices(core,coreChoices(byId(attached,cable.value)));
+                const role=choose('Connection',[['input','Input'],['output','Output']]),port=field('Output port',1,'number'),cable=choose('Fibre',attached.map(c=>[c.id,c.name||`Fibre ${c.id}`])),core=chooseCore('Core',attached[0]);port.min=1;port.max=splitter.ratio;cable.onchange=()=>replaceChoices(core,coreChoices(byId(attached,cable.value)));
                 panel.append(button('Connect core',()=>handle(async()=>{await send('assignSplitter',Number(place.id),Number(splitter.id),role.value,role.value==='output'?Number(port.value):null,Number(cable.value),Number(core.value),Number(place.revision));await reload();placePanel(byId(graph.places,place.id));}),'primary'));
             }
         });
@@ -293,9 +336,18 @@
         panel.append(button('Save cable',()=>handle(async()=>{await send('saveCableWithPoleEnds',{name:name.value,kind:kind.value,from_place_id:Number(draft.from.id),to_place_id:Number(end.id),cores:Number(cores.value),waypoints:draft.waypoints});await reload();setMode('select');panel.hidden=true;notify('Cable saved.');}),'primary'));
         panel.append(button('Cancel',()=>{setMode('select');panel.hidden=true;}));
     }
-    function showTrace(place,result){show(`Trace ${place.name}`, 'trace');const t=result.trace;panel.append(node('p',t.status==='complete'?`Complete path to PON ${t.pon}`:t.reason || 'The path is incomplete.',t.status==='complete'?'':'notice')); const crossed=[...new Set(t.hops.flatMap(h=>{const cable=byId(graph.cables,h.cable_id);return cable?NetworkView.cableNetworks(graph,cable):[];}))];if(crossed.length>1)panel.append(node('p',`Crosses ${listNames(crossed.map(networkName))}.`));if(result.power){const p=result.power;panel.append(node('p',`Estimated receive power: ${Number(p.estimatedReceiveDbm).toFixed(1)} dBm`));panel.append(node('p',`Estimate only: ${Number(p.lengthMetres).toFixed(0)} m of fibre, OLT ${Number(p.oltTransmitDbm).toFixed(1)} dBm, fibre ${Number(p.fibreLossDb).toFixed(2)} dB, splitters ${Number(p.splitterLossDb).toFixed(2)} dB, splices ${Number(p.spliceLossDb).toFixed(2)} dB, connectors ${Number(p.connectorLossDb).toFixed(2)} dB.`));}const list=node('ul');t.hops.forEach(h=>list.append(node('li',`${byId(graph.cables,h.cable_id)?.name || 'Fibre'} core ${h.core}`)));panel.append(list);panel.append(button('Clear trace',()=>{trace=null;render();panel.hidden=true;}));}
+    function showTrace(place,result){show(`Trace ${place.name}`, 'trace');const t=result.trace;panel.append(node('p',t.status==='complete'?`Complete path to PON ${t.pon}`:t.reason || 'The path is incomplete.',t.status==='complete'?'nm-good':'notice')); const crossed=[...new Set(t.hops.flatMap(h=>{const cable=byId(graph.cables,h.cable_id);return cable?NetworkView.cableNetworks(graph,cable):[];}))];if(crossed.length>1)panel.append(node('p',`Crosses ${listNames(crossed.map(networkName))}.`));if(result.power){const p=result.power;facts([['Receive power',`${Number(p.estimatedReceiveDbm).toFixed(1)} dBm (estimated)`]]);panel.append(node('p',`Estimate only: ${Number(p.lengthMetres).toFixed(0)} m of fibre, OLT ${Number(p.oltTransmitDbm).toFixed(1)} dBm, fibre ${Number(p.fibreLossDb).toFixed(2)} dB, splitters ${Number(p.splitterLossDb).toFixed(2)} dB, splices ${Number(p.spliceLossDb).toFixed(2)} dB, connectors ${Number(p.connectorLossDb).toFixed(2)} dB.`));}if(t.hops.length)section('Path from the customer');t.hops.forEach(h=>panel.append(lineOf([coreName(h.cable_id,h.core)])));panel.append(button('Clear trace',()=>{trace=null;render();panel.hidden=true;}));}
     function runSimulation(){return handle(async()=>{simulation=await $wire.simulateCuts(cutIds);showSimulation();render();});}
-    function showSimulation(){show('Cut simulation', 'cut');if(cutIds.length){panel.append(node('h3','Simulated cuts'));cutIds.forEach(id=>{const row=node('p',byId(graph.cables,id)?.name||'Fibre');row.append(button('Restore',()=>{cutIds=cutIds.filter(cableId=>cableId!==id);runSimulation();}));panel.append(row);});}panel.append(node('p',`${simulation.affected.length} confirmed affected, ${simulation.unknown.length} incomplete records.`));for(const [title,ids] of [['Affected',simulation.affected],['Needs a complete trace',simulation.unknown]]){if(ids.length){panel.append(node('h3',title));customerList(ids);}}outsideNote([...simulation.affected,...simulation.unknown]);panel.append(node('p','This is a simulation. Saved fibre records are unchanged.','notice'));panel.append(button('Clear cuts',()=>{cutIds=[];simulation=null;panel.hidden=true;render();}));}
+    function showSimulation(){
+        show('Cut simulation', 'cut');panel.append(node('p','This is a simulation. Saved fibre records are unchanged.'));
+        const {affected,unknown}=simulation,totals=node('div',null,'nm-totals');
+        [[affected.length,'affected','bad'],[unknown.length,'not known','warn']].forEach(([count,label,tone])=>{const total=node('p',null,count?tone:'');total.append(node('b',String(count)),` ${label}`);totals.append(total);});panel.append(totals);
+        if(affected.length){section('Affected','These customers lose service.','bad');customerList(affected,'affected');}
+        if(unknown.length){section('Needs a complete trace','Their recorded path is not complete, so this cut cannot be checked for them.','warn');customerList(unknown,'unknown');}
+        outsideNote([...affected,...unknown]);
+        if(cutIds.length){section('Simulated cuts');cutIds.forEach(id=>panel.append(lineOf([node('i',null,'nm-cut-mark'),byId(graph.cables,id)?.name||'Fibre'],button('Restore',()=>{cutIds=cutIds.filter(cableId=>cableId!==id);runSimulation();}))));}
+        panel.append(button('Clear cuts',()=>{cutIds=[];simulation=null;panel.hidden=true;render();}));
+    }
     root.querySelectorAll('[data-mode]').forEach(b=>b.addEventListener('click',()=>{setMode(b.dataset.mode);pendingCustomer=null;if(mode==='add'){show('Add equipment', 'form');panel.append(node('p','Tap the map to place a pole, POP, closure or splitter box.'));if(canSeeCustomers)panel.append(button('Find a customer',findCustomerPanel));}if(mode==='draw')notify(zoomedOut()?'Tap the cable start. Zoom in to see poles and customers.':'Tap the cable start.');if(mode==='cut')notify('Tap a cable to simulate a cut.');}));
     if(typeof L==='undefined'){notify('The map library could not load. Check your connection and reload.');return;}
     map=L.map(root.querySelector('#nm-map')).setView([20.5937,78.9629],5);map.createPane('nm-areas').style.zIndex=350;map.getPane('nm-areas').style.pointerEvents='none';Object.keys(layers).forEach(name=>layers[name]=L.layerGroup().addTo(map));
