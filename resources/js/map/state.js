@@ -21,16 +21,18 @@ const ICONS = {
     find: 'm21 21-5.2-5.2m0 0A7.5 7.5 0 1 0 5.2 5.2a7.5 7.5 0 0 0 10.6 10.6Z',
     path: 'M6 21a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5ZM18 8a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5ZM8.5 18.5H15a3.5 3.5 0 0 0 0-7H9a3.5 3.5 0 0 1 0-7h6.5',
     edit: 'm16.9 4.5 1.6-1.7a1.9 1.9 0 1 1 2.7 2.7L6.8 19.8l-4.5 1.9 1.9-4.6L16.9 4.5Zm0 0 2.6 2.6', up: 'm4.5 15.75 7.5-7.5 7.5 7.5',
+    house: 'M3.75 21h16.5M5.25 21V3h13.5v18M9 6.75h1.5M9 9.75h1.5M9 12.75h1.5m3-6H15m-1.5 3H15m-1.5 3H15M9.75 21v-4.5h4.5V21',
     note: 'M19.5 14.25v-2.6a3.4 3.4 0 0 0-3.4-3.4h-1.5a1.1 1.1 0 0 1-1.1-1.1V5.6a3.4 3.4 0 0 0-3.4-3.4H8.25m0 12.8h7.5m-7.5 3H12M10.5 2.25H5.6c-.6 0-1.1.5-1.1 1.1v17.3c0 .6.5 1.1 1.1 1.1h12.8c.6 0 1.1-.5 1.1-1.1V11.25a9 9 0 0 0-9-9Z',
     bin: 'm14.7 9-.3 9m-4.8 0L9.3 9m10-3.2-1.1 13.9a2.2 2.2 0 0 1-2.3 2H8.1a2.2 2.2 0 0 1-2.3-2L4.8 5.8m14.4 0a48 48 0 0 0-14.4 0m-1.1.2 1.1-.2m14.4 0 1.1.2M15.7 5.4v-.9c0-1.2-.9-2.2-2-2.2a52 52 0 0 0-3.4 0c-1.1 0-2 1-2 2.2v.9',
 };
-const KINDS = {pop: ['POP', 'POP'], pole: ['Pole', 'P'], chamber: ['Underground chamber', 'CH'], closure: ['Joint closure', 'JC'], splitter: ['Splitter box', 'FDB'], customer: ['Customer', ''], end: ['Loose cable end', '']};
+const KINDS = {pop: ['POP', 'POP'], pole: ['Pole', 'P'], chamber: ['Underground chamber', 'CH'], building: ['Apartment building', ''], closure: ['Joint closure', 'JC'], splitter: ['Splitter box', 'FDB'], customer: ['Customer', ''], end: ['Loose cable end', '']};
 const CABLES = {feeder: 'Feeder', distribution: 'Distribution', drop: 'Drop'};
 const STATUS = {1: 'Active', 2: 'Inactive', 3: 'Suspended', 4: 'Terminated'};
 /** What a cable can pass, and what a closure or splitter box can be mounted on. */
 const isHolder = place => ['pole', 'chamber'].includes(place?.kind);
+const canHold = place => isHolder(place) || place?.kind === 'building';
 const seat = place => `${place.kind === 'pole' ? 'on' : 'in'} ${place.name}`;
-const HAS_PAGE = ['closure', 'splitter', 'pop'];
+const HAS_PAGE = ['closure', 'splitter', 'pop', 'building'];
 
 /** Makes an element. Children that are text go in as text, never as HTML. Empty children are left out. */
 function el(tag, props = {}, ...children) {
@@ -72,12 +74,19 @@ const {plural} = Sockets;
 const lower = text => text.replace(/^[A-Z](?=[a-z])/, letter => letter.toLowerCase()), upper = text => text.replace(/^./, letter => letter.toUpperCase());
 const listNames = names => names.length < 3 ? names.join(' and ') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
 const byId = (items, id) => items.find(item => Number(item.id) === Number(id));
-const placeOf = id => byId(graph.places, id), cableOf = id => byId(graph.cables, id);
+/** The same rows as in "graph", ready to look up. */
+let index = null;
+function indexGraph() {
+    const groups = (rows, key) => { const found = new Map(); rows.forEach(row => { const id = Number(row[key] ?? 0); if (found.has(id)) found.get(id).push(row); else found.set(id, [row]); }); return found; };
+    index = {places: new Map(graph.places.map(row => [Number(row.id), row])), cables: new Map(graph.cables.map(row => [Number(row.id), row])), mounted: groups(graph.places, 'mounted_on_id'), waypoints: groups(graph.waypoints, 'cable_id')};
+    index.waypoints.forEach(rows => rows.sort((a, b) => a.position - b.position));
+}
+const placeOf = id => index.places.get(Number(id)), cableOf = id => index.cables.get(Number(id));
 const point = place => [Number(place.latitude), Number(place.longitude)];
 const isPhone = () => root.clientWidth <= 760;
 const networkName = id => id === null ? 'Full network' : byId(graph.networks, id)?.name ?? 'Unknown network';
 const isActive = place => Number(place.account?.status_id) === 1;
-const mountedOn = pole => graph.places.filter(place => Number(place.mounted_on_id) === Number(pole.id));
+const mountedOn = pole => index.mounted.get(Number(pole.id)) ?? [];
 
 /** Listens outside the page's own elements, and stops by itself when the page is left. */
 function listen(target, type, run) {
@@ -110,6 +119,7 @@ const send = async (method, ...values) => {
 };
 async function reload() {
     graph = await $wire.snapshot();
+    indexGraph();
     keepWhatExists();
 }
 

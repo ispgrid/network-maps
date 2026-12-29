@@ -10,6 +10,7 @@ use Illuminate\Http\UploadedFile;
 use InvalidArgumentException;
 use Ispgrid\NetworkMaps\Abilities;
 use Ispgrid\NetworkMaps\Topology\BreakFinder;
+use Ispgrid\NetworkMaps\Topology\BuildingService;
 use Ispgrid\NetworkMaps\Topology\CableCutInService;
 use Ispgrid\NetworkMaps\Topology\CutSimulationService;
 use Ispgrid\NetworkMaps\Topology\DeviceService;
@@ -41,7 +42,7 @@ final class MapPage extends Component
     /** The scripts of the page, in the order they are put into it. The first two are plain rules that are tested on their own. */
     public const SCRIPTS = [
         'networks.js', 'sockets.js', 'map/state.js', 'map/draw.js', 'map/picker.js', 'map/card.js', 'map/trace.js',
-        'map/add.js', 'map/dialogs.js', 'map/notes.js', 'map/breaks.js', 'map/page.js', 'map/start.js',
+        'map/add.js', 'map/dialogs.js', 'map/notes.js', 'map/breaks.js', 'map/building.js', 'map/page.js', 'map/start.js',
     ];
 
     public function mount(): void
@@ -69,6 +70,9 @@ final class MapPage extends Component
         if (($input['kind'] ?? null) === 'customer') {
             $this->authorize('view-customers');
         }
+        if ($id !== null) {
+            $this->authorizeResidents($id);
+        }
         if ($id === null && ! empty($input['mounted_on_id']) && in_array($input['kind'] ?? null, ['closure', 'splitter'], true)) {
             $ends = app('db')->table('network_map_places')->where('mounted_on_id', (int) $input['mounted_on_id'])->where('kind', 'end')->pluck('id')->all();
             $cables = app('db')->table('network_map_cables')
@@ -87,8 +91,26 @@ final class MapPage extends Component
         if (app('db')->table('network_map_places')->where('id', $id)->where('kind', 'customer')->exists()) {
             $this->authorize('view-customers');
         }
+        $this->authorizeResidents($id);
 
         return $this->attempt(fn () => app(TopologyStore::class)->movePlace($id, $networkId, $revision));
+    }
+
+    /** @return array{result: mixed, error: ?string, stale: bool} */
+    public function resizeBuilding(int $id, int $floors, int $flats, int $revision): array
+    {
+        $this->authorize(Abilities::EDIT);
+
+        return $this->attempt(fn () => app(BuildingService::class)->resize($id, $floors, $flats, $revision));
+    }
+
+    /** @return array{result: mixed, error: ?string, stale: bool} */
+    public function addCustomer(int $buildingId, int $floor, string $flat, int $accountId, int $revision): array
+    {
+        $this->authorize(Abilities::EDIT);
+        $this->authorize('view-customers');
+
+        return $this->attempt(fn () => app(BuildingService::class)->addCustomer($buildingId, $floor, $flat, $accountId, $revision));
     }
 
     /** @return array{result: mixed, error: ?string, stale: bool} */
@@ -409,6 +431,14 @@ final class MapPage extends Component
         if ($type === 'cable') {
             $this->authorizeCustomerCables([$id]);
         } elseif (app('db')->table('network_map_places')->where('id', $id)->where('kind', 'customer')->exists()) {
+            $this->authorize('view-customers');
+        }
+    }
+
+    /** Customers in a building move with it, so moving it needs customer permission. */
+    private function authorizeResidents(int $placeId): void
+    {
+        if (app('db')->table('network_map_places')->where('mounted_on_id', $placeId)->where('kind', 'customer')->exists()) {
             $this->authorize('view-customers');
         }
     }

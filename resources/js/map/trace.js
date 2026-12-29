@@ -31,7 +31,7 @@ function traceCard() {
     const leg = hop => { if (!hop) return null; const cable = cableOf(hop.cable_id); return el('span', {class: 'nm-leg'}, `${NetworkView.core(hop.core, cable?.cores ?? 1).label} in ${cable?.kind === 'drop' && !cable.name ? 'the drop fibre' : cable ? Sockets.cableName(graph, cable) : 'a fibre'}, ${Math.round(hop.length_metres)} m`); };
     const crossed = [...new Set(hops.flatMap(hop => cableOf(hop.cable_id) ? NetworkView.cableNetworks(graph, cableOf(hop.cable_id)) : []))], stopped = placeOf(trace.lastPlaceId);
     return [cardTitle('customer', place.name, 'Path to the POP', {off: !isActive(place)}),
-        el('ol', {class: 'nm-path'}, el('li', {colour: paint(hops[0])}, el('b', {}, place.name), leg(hops[0])),
+        el('ol', {class: 'nm-path'}, el('li', {colour: paint(hops[0])}, el('b', {}, place.name), place.flat && quiet(flatName(place)), leg(hops[0])),
             hops.map((hop, index) => el('li', {colour: paint(hops[index + 1])}, el('b', {}, placeOf(hop.to_place_id)?.name ?? 'Unknown place'), hop.via.map(passed), leg(hops[index + 1])))),
         trace.status !== 'complete' && el('div', {class: 'nm-alert'}, trace.reason ?? 'The path is not complete.'),
         crossed.length > 1 && el('p', {class: 'nm-quiet'}, `Crosses ${listNames(crossed.map(networkName))}.`),

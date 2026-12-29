@@ -7,8 +7,11 @@ use InvalidArgumentException;
 
 final class TopologyStore
 {
-    /** What a cable can pass, and what a closure or splitter box can be mounted on. */
+    /** What a cable can pass. */
     private const HOLDERS = ['pole', 'chamber'];
+
+    /** What can be mounted on a pole or in a chamber. A building holds these and customers. */
+    private const MOUNTED = ['closure', 'splitter', 'end'];
 
     public function __construct(private readonly ConnectionInterface $database) {}
 
@@ -34,7 +37,7 @@ final class TopologyStore
     {
         $kind = (string) ($input['kind'] ?? '');
         $name = trim((string) ($input['name'] ?? ''));
-        if (! in_array($kind, ['pop', 'pole', 'chamber', 'closure', 'splitter', 'customer', 'end'], true) || $name === '' || mb_strlen($name) > 120) {
+        if (! in_array($kind, ['pop', 'pole', 'chamber', 'building', 'closure', 'splitter', 'customer', 'end'], true) || $name === '' || mb_strlen($name) > 120) {
             throw new InvalidArgumentException('Choose a valid equipment type and name.');
         }
 
@@ -67,8 +70,13 @@ final class TopologyStore
             $network = $current ? (int) $current->network_id : null;
             if ($mounted !== null) {
                 $pole = $this->database->table('network_map_places')->where('id', $mounted)->lockForUpdate()->first();
-                if (! in_array($pole?->kind, self::HOLDERS, true) || ! in_array($kind, ['closure', 'splitter', 'end'], true)) {
-                    throw new InvalidArgumentException('Choose a pole or chamber for this equipment.');
+                $allowed = match (true) {
+                    in_array($pole?->kind, self::HOLDERS, true) => self::MOUNTED,
+                    $pole?->kind === 'building' => [...self::MOUNTED, 'customer'],
+                    default => [],
+                };
+                if (! in_array($kind, $allowed, true)) {
+                    throw new InvalidArgumentException('Choose a pole, chamber or building for this equipment.');
                 }
                 $lat = $pole->latitude;
                 $lng = $pole->longitude;
@@ -78,11 +86,14 @@ final class TopologyStore
             }
             $values = [
                 'network_id' => $network, 'kind' => $kind, 'name' => $name, 'latitude' => $lat, 'longitude' => $lng,
-                'account_id' => $account, 'mounted_on_id' => $mounted,
+                'account_id' => $account, 'mounted_on_id' => $mounted, ...$this->floorAndFlat($pole ?? null, $kind, $input, $current),
                 'updated_at' => date('Y-m-d H:i:s'),
             ];
             if ($id === null) {
                 $values['created_at'] = $values['updated_at'];
+                if ($kind === 'building') {
+                    $values['attributes'] = json_encode(BuildingService::size($input['floors'] ?? null, $input['flats'] ?? null));
+                }
                 $id = (int) $this->database->table('network_map_places')->insertGetId($values);
                 if ($mounted !== null && in_array($kind, ['closure', 'splitter'], true)) {
                     $ends = $this->database->table('network_map_places')->where('mounted_on_id', $mounted)
@@ -105,7 +116,7 @@ final class TopologyStore
             } else {
                 $values['revision'] = (int) $current->revision + 1;
                 $this->database->table('network_map_places')->where('id', $id)->update($values);
-                if (in_array($kind, self::HOLDERS, true)) {
+                if (in_array($kind, [...self::HOLDERS, 'building'], true)) {
                     $this->database->table('network_map_places')->where('mounted_on_id', $id)->update([
                         'latitude' => $lat, 'longitude' => $lng, 'updated_at' => $values['updated_at'],
                         'revision' => $this->database->raw('revision + 1'),
@@ -115,6 +126,36 @@ final class TopologyStore
 
             return (array) $this->database->table('network_map_places')->where('id', $id)->first();
         });
+    }
+
+    /**
+     * Where in a building something is. What is not said stays as it was.
+     *
+     * @return array{floor: ?int, flat: ?string}
+     */
+    private function floorAndFlat(?object $building, string $kind, array $input, ?object $current): array
+    {
+        if ($building?->kind !== 'building') {
+            return ['floor' => null, 'flat' => null];
+        }
+        $before = $current && (int) $current->mounted_on_id === (int) $building->id ? $current : null;
+        $floor = (int) ($input['floor'] ?? $before?->floor ?? 0);
+        if ($kind !== 'customer') {
+            if ($floor < 0 || $floor > BuildingService::sizeOf($building)['floors']) {
+                throw new InvalidArgumentException('Choose a floor of this building.');
+            }
+
+            return ['floor' => $floor, 'flat' => null];
+        }
+        $flat = (string) ($input['flat'] ?? $before?->flat);
+        if (! BuildingService::hasFlat($building, $floor, $flat)) {
+            throw new InvalidArgumentException('Choose a flat of this building.');
+        }
+        if ($this->database->table('network_map_places')->where('mounted_on_id', $building->id)->where('flat', $flat)->where('id', '!=', $current->id ?? 0)->exists()) {
+            throw new InvalidArgumentException("Flat $flat is taken.");
+        }
+
+        return ['floor' => $floor, 'flat' => $flat];
     }
 
     public static function tableOf(string $type): string
@@ -171,7 +212,7 @@ final class TopologyStore
     {
         return $this->database->transaction(function () use ($input): array {
             $ids = [(int) ($input['from_place_id'] ?? 0), (int) ($input['to_place_id'] ?? 0)];
-            $poles = $this->database->table('network_map_places')->whereIn('id', $ids)->whereIn('kind', self::HOLDERS)->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+            $poles = $this->database->table('network_map_places')->whereIn('id', $ids)->whereIn('kind', [...self::HOLDERS, 'building'])->orderBy('id')->lockForUpdate()->get()->keyBy('id');
             foreach (['from_place_id', 'to_place_id'] as $column) {
                 $pole = $poles->get((int) ($input[$column] ?? 0));
                 if (! $pole) {
@@ -183,7 +224,7 @@ final class TopologyStore
                 }
                 $end = $ends->first();
                 if (! $end) {
-                    $created = $this->savePlace(['kind' => 'end', 'name' => mb_substr('Loose end '.($pole->kind === 'chamber' ? 'in ' : 'on ').$pole->name, 0, 120), 'latitude' => $pole->latitude,
+                    $created = $this->savePlace(['kind' => 'end', 'name' => mb_substr('Loose end '.($pole->kind === 'pole' ? 'on ' : 'in ').$pole->name, 0, 120), 'latitude' => $pole->latitude,
                         'longitude' => $pole->longitude, 'mounted_on_id' => $pole->id]);
                     $input[$column] = $created['id'];
                 } else {
@@ -286,7 +327,7 @@ final class TopologyStore
             $place = $this->lockedRow('network_map_places', $id, $revision);
             if ($this->database->table('network_map_places')->where('mounted_on_id', $id)->exists()
                 || $this->database->table('network_map_waypoints')->where('pole_id', $id)->exists()) {
-                throw new InvalidArgumentException('Move equipment and cable routes away from here first.');
+                throw new InvalidArgumentException($place->kind === 'building' ? 'Take everything out of this building first.' : 'Move equipment and cable routes away from here first.');
             }
             $cables = $this->database->table('network_map_cables')
                 ->where(fn ($query) => $query->where('from_place_id', $id)->orWhere('to_place_id', $id))->lockForUpdate()->get();

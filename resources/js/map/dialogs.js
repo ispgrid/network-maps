@@ -13,7 +13,7 @@ function formDialog(title, fields, label, run, {danger = false} = {}) {
 
 function addDialog() {
     const tile = (kind, text, run) => el('button', {type: 'button', click: () => { closeDialog(); run(); }}, badge(kind), el('small', {}, text));
-    dialog('Add to the map', el('div', {class: 'nm-tiles'}, ['pole', 'chamber', 'closure', 'splitter', 'pop'].map(kind => tile(kind, KINDS[kind][0], () => startPlace(kind))), canSeeCustomers && tile('customer', 'Customer', customerDialog), tile('cable', 'Cable', () => startDrawing())));
+    dialog('Add to the map', el('div', {class: 'nm-tiles'}, ['pole', 'chamber', 'closure', 'splitter', 'pop', 'building'].map(kind => tile(kind, KINDS[kind][0], () => startPlace(kind))), canSeeCustomers && tile('customer', 'Customer', customerDialog), tile('cable', 'Cable', () => startDrawing())));
 }
 
 /** Finds the account that is to be put on the map. */
@@ -32,14 +32,14 @@ function customerDialog() {
 }
 
 function placeDialog(place) {
-    const customer = place.kind === 'customer', name = field('Name', place.name, {maxlength: 120, required: true}), latitude = field('Latitude', place.latitude, {inputmode: 'decimal'}), longitude = field('Longitude', place.longitude, {inputmode: 'decimal'}), mounted = place.mounted_on_id;
-    formDialog(`Edit ${lower(KINDS[place.kind][0])}`, [customer ? el('p', {class: 'nm-quiet'}, `${place.name}. The name comes from the customer's account.`) : name.box,
+    const customer = place.kind === 'customer', name = field('Name', place.name, {maxlength: 120, required: true}), latitude = field('Latitude', place.latitude, {inputmode: 'decimal'}), longitude = field('Longitude', place.longitude, {inputmode: 'decimal'}), mounted = place.mounted_on_id, floor = isInside(place) && !customer ? countField('Floor (0 is the ground)', place.floor ?? 0, sizeOf(placeOf(mounted)).floors, 0) : null;
+    formDialog(`Edit ${lower(KINDS[place.kind][0])}`, [customer ? el('p', {class: 'nm-quiet'}, `${place.name}. The name comes from the customer's account.`) : name.box, floor?.box,
         mounted ? el('p', {class: 'nm-quiet'}, `It is where ${placeOf(mounted)?.name ?? 'its pole'} is.`) : el('details', {class: 'nm-details', open: customer}, el('summary', {}, 'Position'), latitude.box, longitude.box)], 'Save',
-    alert => change('Saved', () => send('savePlace', {kind: place.kind, name: customer ? place.name : name.input.value, latitude: latitude.input.value, longitude: longitude.input.value, account_id: place.account_id, mounted_on_id: mounted}, Number(place.id), Number(place.revision)), null, {alert}));
+    alert => change('Saved', () => send('savePlace', {kind: place.kind, name: customer ? place.name : name.input.value, latitude: latitude.input.value, longitude: longitude.input.value, account_id: place.account_id, mounted_on_id: mounted, ...(floor ? {floor: Number(floor.input.value)} : {})}, Number(place.id), Number(place.revision)), null, {alert}));
 }
 function moveDialog(place) {
     const others = sortedNetworks().filter(network => Number(network.id) !== Number(place.network_id)), network = chooser('Network', others.map(item => [item.id, item.name]), others[0].id);
-    formDialog(`Move ${place.name}`, [network.box, el('p', {class: 'nm-quiet'}, mountedOn(place).length ? 'What is mounted on it moves too. Cables stay connected.' : 'Its cables stay connected.')], 'Move',
+    formDialog(`Move ${place.name}`, [network.box, el('p', {class: 'nm-quiet'}, mountedOn(place).length || place.kind === 'building' ? `What is ${place.kind === 'pole' ? 'mounted on' : 'in'} it moves too. Cables stay connected.` : 'Its cables stay connected.')], 'Move',
         alert => { const before = Number(place.network_id), id = Number(place.id); return change(() => `${place.name} moved to ${networkName(Number(placeOf(id).network_id))}`, () => send('movePlace', id, Number(network.input.value), Number(place.revision)), () => send('movePlace', id, before, Number(placeOf(id).revision)), {alert}); });
 }
 function deletePlaceDialog(place) {

@@ -1,5 +1,6 @@
 // The card on the map: what something is, how full it is, and one main button.
-const badge = (kind, off = false) => el('span', {class: `nm-badge ${kind} ${off ? 'off' : ''}`}, ['cable', 'cut'].includes(kind) ? icon(kind === 'cable' ? 'path' : 'cut') : KINDS[kind]?.[1] ?? '');
+const SIGNS = {cable: 'path', cut: 'cut', building: 'house'};
+const badge = (kind, off = false) => el('span', {class: `nm-badge ${kind} ${off ? 'off' : ''}`}, SIGNS[kind] ? icon(SIGNS[kind]) : KINDS[kind]?.[1] ?? '');
 
 /** Badge, name and what it is, with the three dots and the cross. */
 const cardTitle = (kind, name, about, {menu = null, off = false, close = closeCard} = {}) => el('div', {class: 'nm-title'}, badge(kind, off), el('div', {}, el('h2', {}, name), about && el('p', {}, about)), menu && moreButton(name, menu), round('x', 'Close', close));
@@ -18,7 +19,7 @@ function moreButton(name, entries) {
 }
 function closeMore() { root.querySelectorAll('.nm-more .nm-menu').forEach(menu => { menu.previousElementSibling?.setAttribute('aria-expanded', 'false'); menu.remove(); }); }
 
-const about = place => KINDS[place.kind][0] + (place.mounted_on_id && placeOf(place.mounted_on_id) ? ` ${seat(placeOf(place.mounted_on_id))}` : '') + (ui.network === Number(place.network_id) ? '' : `, ${networkName(Number(place.network_id))}`);
+const about = place => KINDS[place.kind][0] + (place.flat ? ` in flat ${place.flat} of ${placeOf(place.mounted_on_id).name}` : place.mounted_on_id && placeOf(place.mounted_on_id) ? ` ${seat(placeOf(place.mounted_on_id))}` : '') + (ui.network === Number(place.network_id) ? '' : `, ${networkName(Number(place.network_id))}`);
 
 function openCard(card) {
     ui.card = card;
@@ -51,14 +52,14 @@ function fibreLine(cable, placeId = null) {
 function placeMenu(place) {
     const pole = place.mounted_on_id && placeOf(place.mounted_on_id);
     return () => [
-        canEdit && ['edit', 'Rename or edit', () => placeDialog(place)],
+        mayMove(place) && ['edit', 'Rename or edit', () => placeDialog(place)],
         noteEntry({place: Number(place.id)}),
         canMeasure(place) && ['find', 'Find a break from here', () => readingDialog({place: Number(place.id)})],
-        canEdit && !pole && graph.networks.length > 1 && ['move', 'Move to another network', () => moveDialog(place)],
+        mayMove(place) && !pole && graph.networks.length > 1 && ['move', 'Move to another network', () => moveDialog(place)],
         pole && ['path', `Show ${pole.name}`, () => { closePage(); openCard({place: Number(pole.id)}); }],
-        ...mountedOn(place).map(item => ['path', `Show ${item.name}`, () => openCard({place: Number(item.id)})]),
+        ...mountedOn(place).filter(item => item.kind !== 'customer').map(item => ['path', `Show ${item.name}`, () => openCard({place: Number(item.id)})]),
         ui.network !== Number(place.network_id) && ['path', `Open ${networkName(Number(place.network_id))}`, () => { closePage(); openNetwork(Number(place.network_id)); }],
-        canEdit && ['bin', 'Delete', () => deletePlaceDialog(place), true],
+        mayMove(place) && ['bin', 'Delete', () => deletePlaceDialog(place), true],
     ];
 }
 
@@ -86,6 +87,7 @@ function placeCard(place) {
             el('div', {class: 'nm-quiet'}, [`${plural(ends.length, 'fibre')} out`, `${plural(used, 'PON')} in use`, canSeeCustomers && plural(customers, 'customer')].filter(Boolean).join(', ')), noteLine({place: id})),
         actions(button('Open POP', () => openPage(id), 'key'))];
     }
+    if (place.kind === 'building') return buildingCard(place, title);
     if (isHolder(place)) {
         const passing = graph.cables.filter(cable => waypointsOf(cable).some(item => Number(item.pole_id) === id)), key = `pass.${id}`, few = passing.length > 4 && !ui.open.has(key);
         return [title(), el('div', {class: 'nm-facts'}, el('div', {class: 'nm-quiet'}, `${plural(passing.length, 'fibre')} ${passing.length === 1 ? 'passes' : 'pass'} ${place.kind === 'pole' ? 'this pole' : 'through this chamber'}.`),

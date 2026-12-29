@@ -41,7 +41,7 @@ function followAddress() {
     draw();
 }
 
-const TABS = {closure: 'Splices', splitter: 'Ports', pop: 'Connections'};
+const TABS = {closure: 'Splices', splitter: 'Ports', pop: 'Connections', building: 'Floors'};
 function showTab(tab) { ui.tab = tab; ui.sel = null; ui.ask = false; drawPage(); }
 /** The notes stay as they are while the page is drawn again, so typed text is kept. */
 function pageNotes(place) {
@@ -163,16 +163,16 @@ function drawPage() {
     pageBox.hidden = !place;
     root.classList.toggle('nm-paged', !!place);
     if (!place) return pageBox.replaceChildren();
-    const same = Number(pageBox.dataset.place) === ui.page, top = same ? pageBox.querySelector('.nm-scroll')?.scrollTop ?? 0 : 0, groups = Sockets.groups(graph, ui.page), empty = emptyPage(place, groups);
+    const same = Number(pageBox.dataset.place) === ui.page, top = same ? pageBox.querySelector('.nm-scroll')?.scrollTop ?? 0 : 0, house = place.kind === 'building', groups = house ? [] : Sockets.groups(graph, ui.page), empty = emptyPage(place, groups);
     // On a phone the switch stands under the OLT, so three columns fit.
     const columns = [0, 1, 2, 3].map(number => groups.filter(group => (isPhone() ? Math.min(group.column, 2) : group.column) === number)).filter((list, number) => list.length || (place.kind !== 'pop' && number < 2));
-    const [tone, ...bar] = pageBar(place, groups), add = place.kind === 'pop' ? ['Equipment', () => deviceDialog(ui.page)] : ['Splitter', () => splitterDialog(ui.page)];
+    const [tone, ...bar] = house ? buildingBar(place) : pageBar(place, groups), add = place.kind === 'pop' ? ['Equipment', () => deviceDialog(ui.page)] : ['Splitter', () => splitterDialog(ui.page)];
     const marked = !!place.notes || photosOf({place: Number(place.id)}).length > 0;
     pageBox.dataset.place = ui.page;
     refill(pageBox,
-        el('div', {class: 'nm-title'}, round('back', 'Back to the map', goBack, '', {'data-key': 'back'}), badge(place.kind), el('div', {}, el('h2', {}, place.name), el('p', {}, about(place))), canEdit && button([icon('plus'), add[0]], add[1], 'small', {'data-key': 'add'}), moreButton(place.name, placeMenu(place))),
+        el('div', {class: 'nm-title'}, round('back', 'Back to the map', goBack, '', {'data-key': 'back'}), badge(place.kind), el('div', {}, el('h2', {}, place.name), el('p', {}, about(place))), canEdit && (house ? button('Change size', () => sizeDialog(place), 'small', {'data-key': 'add'}) : button([icon('plus'), add[0]], add[1], 'small', {'data-key': 'add'})), moreButton(place.name, placeMenu(place))),
         el('div', {class: 'nm-tabs', role: 'tablist'}, [['work', TABS[place.kind]], ['notes', 'Notes and photos']].map(([tab, text]) => el('button', {type: 'button', role: 'tab', 'aria-selected': String(ui.tab === tab), 'data-key': `tab-${tab}`, click: () => showTab(tab)}, text, tab === 'notes' && marked && el('i', {class: 'nm-has', title: 'There is something here'})))),
-        ui.tab === 'notes' ? el('div', {class: 'nm-scroll'}, pageNotes(place)) : el('div', {class: 'nm-scroll'}, empty, groups.length > 0 && !(empty && place.kind === 'closure') && el('div', {class: `nm-board c${columns.length} ${place.kind} ${ui.sel?.id || ui.sel?.move ? 'picking' : ''}`}, svgLayer(), columns.map(list => el('div', {class: 'nm-col'}, list.map(groupBox))))),
+        ui.tab === 'notes' ? el('div', {class: 'nm-scroll'}, pageNotes(place)) : house ? el('div', {class: 'nm-scroll'}, buildingBoard(place)) : el('div', {class: 'nm-scroll'}, empty, groups.length > 0 && !(empty && place.kind === 'closure') && el('div', {class: `nm-board c${columns.length} ${place.kind} ${ui.sel?.id || ui.sel?.move ? 'picking' : ''}`}, svgLayer(), columns.map(list => el('div', {class: 'nm-col'}, list.map(groupBox))))),
         ui.tab === 'work' && el('div', {class: `nm-bar ${tone}`, 'aria-live': 'polite'}, bar));
     pageBox.querySelector('.nm-scroll').scrollTop = top;
     drawWires();

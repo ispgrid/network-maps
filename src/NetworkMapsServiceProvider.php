@@ -11,6 +11,7 @@ use App\Support\Permissions;
 use Illuminate\Support\ServiceProvider;
 use Ispgrid\NetworkMaps\Livewire\CustomerMap;
 use Ispgrid\NetworkMaps\Livewire\MapPage;
+use Ispgrid\NetworkMaps\Topology\BuildingService;
 use Ispgrid\NetworkMaps\Topology\CableCutInService;
 use Ispgrid\NetworkMaps\Topology\DeviceService;
 use Ispgrid\NetworkMaps\Topology\JoinService;
@@ -33,6 +34,7 @@ class NetworkMapsServiceProvider extends ServiceProvider
         $this->app->bind(JoinService::class, fn ($app): JoinService => new JoinService($app['db']->connection()));
         $this->app->bind(DeviceService::class, fn ($app): DeviceService => new DeviceService($app['db']->connection()));
         $this->app->bind(SplitterService::class, fn ($app): SplitterService => new SplitterService($app['db']->connection()));
+        $this->app->bind(BuildingService::class, fn ($app): BuildingService => new BuildingService($app['db']->connection()));
         $this->app->bind(PhotoStore::class, fn ($app): PhotoStore => new PhotoStore($app['db']->connection(), $app['filesystem']->disk('addons')));
         $this->app->bind(CableCutInService::class, fn ($app): CableCutInService => new CableCutInService($app['db']->connection()));
     }

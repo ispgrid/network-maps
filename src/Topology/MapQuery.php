@@ -16,7 +16,8 @@ final class MapQuery
      * The map as this person may see it. "customers_on" says how many customers depend on each socket and cable, and
      * "stops" where the record of a customer without a complete path ends. Both are null for staff who may not see
      * customers. For them "busy" lists the sockets that a customer uses, without who;
-     * a core has two ends, so its place is written with it, such as "c3.2@7".
+     * a core has two ends, so its place is written with it, such as "c3.2@7". "taken_flats" does the same for flats, as
+     * building and flat, such as "12.203".
      *
      * @return array<string, mixed>
      */
@@ -41,9 +42,10 @@ final class MapQuery
 
             ['counts' => $counts, 'stops' => $stops] = (new LoadService($this->trace))->read(Graph::from($snapshot));
 
-            return $snapshot + ['customers_on' => $counts, 'stops' => $stops, 'busy' => []];
+            return $snapshot + ['customers_on' => $counts, 'stops' => $stops, 'busy' => [], 'taken_flats' => []];
         }
 
+        $flats = array_map(fn (array $place): string => "{$place['mounted_on_id']}.{$place['flat']}", array_filter($snapshot['places'], fn (array $place): bool => $place['flat'] !== null));
         $hidden = array_column(array_filter($snapshot['places'], fn (array $place): bool => $place['kind'] === 'customer'), 'id');
         $snapshot['places'] = array_values(array_filter($snapshot['places'], fn (array $place): bool => ! in_array($place['id'], $hidden, true)));
         $removedCables = array_column(array_filter($snapshot['cables'], fn (array $cable): bool => in_array($cable['from_place_id'], $hidden, true) || in_array($cable['to_place_id'], $hidden, true)), 'id');
@@ -62,6 +64,6 @@ final class MapQuery
 
         $snapshot['photos'] = array_values(array_filter($snapshot['photos'], fn (array $photo): bool => ! in_array($photo['place_id'], $hidden, true) && ! in_array($photo['cable_id'], $removedCables, true)));
 
-        return $snapshot + ['customers_on' => null, 'stops' => null, 'busy' => $busy];
+        return $snapshot + ['customers_on' => null, 'stops' => null, 'busy' => $busy, 'taken_flats' => array_values($flats)];
     }
 }

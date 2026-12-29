@@ -1,7 +1,7 @@
 // What a tap on the map does, and everything that is put on the map: places, cables and routes.
 const PLACE_TEXT = {
     pole: 'Tap the map where the pole is.', chamber: 'Tap the map or a cable where the chamber is.', closure: 'Tap the map, a pole, a chamber or a cable where the closure is.',
-    splitter: 'Tap the map, a pole or a chamber where the splitter box is.', pop: 'Tap the map where the POP is.',
+    building: 'Tap the map where the building is.', splitter: 'Tap the map, a pole, a chamber or a building where the splitter box is.', pop: 'Tap the map where the POP is.',
 };
 /** The customer page sent the person here to set one location. They go back there afterwards. */
 let returnTo = null;
@@ -63,10 +63,12 @@ function tapPlace(place) {
     if (mode?.type === 'cut') return toast('Tap a cable, not a place.');
     // A pole under its equipment can carry the cable on, so it can be chosen while drawing.
     const spot = map.latLngToContainerPoint(point(place)), underneath = drawing && !(mode.type === 'draw' && !mode.from);
-    const near = graph.places.filter(other => (shownPlaces.has(Number(other.id)) || (underneath && isHolder(other))) && map.latLngToContainerPoint(point(other)).distanceTo(spot) <= 24);
-    const poles = near.filter(isHolder), pole = isHolder(place) ? place : poles[0], choices = mode?.type === 'measure' ? near.filter(canMeasure) : mode && mode.type !== 'draw' ? [pole].filter(Boolean) : near;
+    // What a cable ends at, or what is measured, is inside the building.
+    const open = other => other.kind !== 'building' || !['draw', 'measure'].includes(mode?.type) ? other : equipmentIn(other).length || mode.type === 'measure' ? equipmentIn(other) : other;
+    const near = graph.places.filter(other => (shownPlaces.has(Number(other.id)) || (underneath && isHolder(other))) && map.latLngToContainerPoint(point(other)).distanceTo(spot) <= 24).flatMap(open);
+    const poles = near.filter(isHolder), pole = canHold(place) ? place : poles[0], choices = mode?.type === 'measure' ? near.filter(canMeasure) : mode && mode.type !== 'draw' ? [pole].filter(Boolean) : near;
     if (mode?.to && mode.type === 'draw') return;
-    if (mode?.type === 'route' && !pole) return tapMap({lat: Number(place.latitude), lng: Number(place.longitude)});
+    if (mode?.type === 'route' && !isHolder(pole)) return tapMap({lat: Number(place.latitude), lng: Number(place.longitude)});
     if (choices.length < 2) return usePlace(choices[0] ?? place);
     const pick = other => { ui.form = null; usePlace(other); };
     ui.form = {question: true, box: el('div', {}, cardTitleOnly('Which one?', () => { ui.form = null; draw(); }), el('div', {class: 'nm-list'}, choices.map(other => button([badge(other.kind, other.kind === 'customer' && !isActive(other)), el('span', {}, other.name, el('small', {}, drawing && isHolder(other) ? mode.from ? 'The cable goes on from here' : 'The cable starts here' : KINDS[other.kind][0]))], () => pick(other)))))};
@@ -77,7 +79,8 @@ function usePlace(place) {
     const {mode} = ui, id = Number(place.id);
     if (!mode) return openCard({place: id});
     if (mode.type === 'measure') return measureAt(place);
-    if (mode.type === 'add') return placeForm({latitude: Number(place.latitude), longitude: Number(place.longitude)}, isHolder(place) && ['closure', 'splitter'].includes(mode.kind) ? place : null);
+    if (mode.type === 'add' && mode.kind === 'customer' && place.kind === 'building') return toast(`To put ${mode.account.name} in a flat, open ${place.name} and tap the flat.`);
+    if (mode.type === 'add') return placeForm({latitude: Number(place.latitude), longitude: Number(place.longitude)}, canHold(place) && ['closure', 'splitter'].includes(mode.kind) ? place : null);
     if (mode.type === 'route') return addRoutePoint({pole_id: id, loop_metres: 0});
     if (mode.to) return;
     if (!mode.from) { mode.from = id; return draw(); }
@@ -129,10 +132,12 @@ function placeForm(spot, pole = null) {
 function newPlaceForm(mode) {
     const {kind, account} = mode, alert = alertBox(), where = el('p', {class: 'nm-quiet'}), several = graph.networks.length > 1;
     const name = field('Name', '', {maxlength: 120, required: true}), latitude = field('Latitude', '', {inputmode: 'decimal'}), longitude = field('Longitude', '', {inputmode: 'decimal'});
+    const size = kind === 'building' ? [countField('Floors', 4, 60), countField('Flats on each floor', 4, 20)] : [], floor = countField('Floor (0 is the ground)', 0, 60, 0);
     const network = networkChooser(ui.network ?? NetworkView.nearest(graph, ...mode.spot));
     const move = () => {
         [latitude.input.value, longitude.input.value] = mode.spot;
         where.textContent = mode.pole ? `${upper(seat(mode.pole))}. It is in the same network.` : 'Tap another spot to move it.';
+        floor.box.hidden = mode.pole?.kind !== 'building';
         network.box.hidden = !several || !!mode.pole || !!account?.place;
     };
     const save = event => {
@@ -142,6 +147,7 @@ function newPlaceForm(mode) {
             const saved = await send('savePlace', {
                 network_id: Number(network.input.value), kind, name: account ? account.name : name.input.value, latitude: latitude.input.value, longitude: longitude.input.value,
                 account_id: account?.id ?? null, mounted_on_id: mode.pole ? Number(mode.pole.id) : null,
+                ...(size.length ? {floors: Number(size[0].input.value), flats: Number(size[1].input.value)} : {}), ...(mode.pole?.kind === 'building' ? {floor: Number(floor.input.value)} : {}),
             }, existing?.id ?? null, existing?.revision ?? null);
             if (returnTo) return window.location.assign(returnTo);
             await reload();
@@ -153,7 +159,7 @@ function newPlaceForm(mode) {
         }, alert);
     };
     const box = el('form', {submit: save}, el('div', {class: 'nm-title'}, badge(kind), el('div', {}, el('h2', {}, account ? account.name : `New ${lower(KINDS[kind][0])}`), where), round('x', 'Cancel', stopMode)),
-        !account && name.box, network.box, el('details', {class: 'nm-details'}, el('summary', {}, 'Exact position'), latitude.box, longitude.box), alert, actions(button('Save', null, 'key', {type: 'submit'})));
+        !account && name.box, size.map(item => item.box), floor.box, network.box, el('details', {class: 'nm-details'}, el('summary', {}, 'Exact position'), latitude.box, longitude.box), alert, actions(button('Save', null, 'key', {type: 'submit'})));
     move();
     return {box, move};
 }
