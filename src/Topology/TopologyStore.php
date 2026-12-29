@@ -76,7 +76,6 @@ final class TopologyStore
             $values = [
                 'network_id' => $network, 'kind' => $kind, 'name' => $name, 'latitude' => $lat, 'longitude' => $lng,
                 'account_id' => $account, 'mounted_on_id' => $mounted,
-                'notes' => isset($input['notes']) ? mb_substr((string) $input['notes'], 0, 5000) : null,
                 'updated_at' => date('Y-m-d H:i:s'),
             ];
             if ($id === null) {
@@ -95,6 +94,8 @@ final class TopologyStore
                                 $column => $id, 'revision' => $this->database->raw('revision + 1'), 'updated_at' => $values['updated_at'],
                             ]);
                         }
+                        $this->database->table('network_map_places')->where('id', $id)->update(['notes' => $ends->first()->notes]);
+                        $this->database->table('network_map_photos')->where('place_id', $endId)->update(['place_id' => $id]);
                         $this->database->table('network_map_places')->where('id', $endId)->delete();
                     }
                 }
@@ -110,6 +111,38 @@ final class TopologyStore
             }
 
             return (array) $this->database->table('network_map_places')->where('id', $id)->first();
+        });
+    }
+
+    public static function tableOf(string $type): string
+    {
+        return match ($type) {
+            'place' => 'network_map_places',
+            'cable' => 'network_map_cables',
+            default => throw new InvalidArgumentException('Choose a place or a cable.'),
+        };
+    }
+
+    /**
+     * What the next technician should know. An empty note is forgotten.
+     *
+     * @return array<string, mixed>
+     */
+    public function saveNote(string $type, int $id, string $note, ?int $revision): array
+    {
+        $table = self::tableOf($type);
+        $note = trim($note);
+        if (mb_strlen($note) > 5000) {
+            throw new InvalidArgumentException('A note can have up to 5,000 characters.');
+        }
+
+        return $this->database->transaction(function () use ($table, $id, $note, $revision): array {
+            $this->lockedRow($table, $id, $revision);
+            $this->database->table($table)->where('id', $id)->update([
+                'notes' => $note === '' ? null : $note, 'revision' => $this->database->raw('revision + 1'), 'updated_at' => date('Y-m-d H:i:s'),
+            ]);
+
+            return (array) $this->database->table($table)->where('id', $id)->first();
         });
     }
 

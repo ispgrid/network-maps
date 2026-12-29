@@ -137,6 +137,25 @@ form .nm-alert,.nm-tiles+.nm-alert{margin-top:12px}
 
 .nm-page{position:absolute;inset:0;z-index:10;display:flex;flex-direction:column;overflow:hidden;border:1px solid var(--nm-line);border-radius:14px;background:var(--nm-bg)}
 .nm-page>.nm-title{padding:11px 14px;border-bottom:1px solid var(--nm-line)}
+.nm-tabs{display:flex;gap:4px;padding:4px 10px 0;border-bottom:1px solid var(--nm-line)}
+.nm .nm-tabs button{display:flex;align-items:center;gap:7px;min-height:42px;padding:0 12px;border:0;border-bottom:3px solid transparent;border-radius:0;background:none;color:var(--nm-muted);font-weight:700;white-space:nowrap}
+.nm .nm-tabs [aria-selected=true]{border-color:var(--nm-green);color:var(--nm-text)}
+.nm-has{width:8px;height:8px;border-radius:50%;background:var(--nm-green)}
+.nm-note{display:flex;align-items:center;gap:9px;width:100%;min-height:44px;padding:9px 11px;border:0;border-radius:10px;background:var(--nm-soft);color:var(--nm-text);text-align:left}
+.nm-note .nm-i{flex:none}
+.nm-note>span{min-width:0}
+.nm-note .text{display:-webkit-box;overflow:hidden;-webkit-box-orient:vertical;-webkit-line-clamp:2;font-weight:600;overflow-wrap:anywhere}
+.nm-note small{display:block;color:var(--nm-muted);font-size:13px}
+.nm-notes{display:grid;gap:14px;max-width:640px;margin:12px auto 0}
+.nm-notes textarea{display:block;width:100%;min-height:130px;padding:10px 12px;border:1px solid var(--nm-field);border-radius:10px;background:var(--nm-bg);color:var(--nm-text);font:inherit;font-size:16px;resize:vertical}
+.nm-notes .nm-alert{overflow-wrap:anywhere;white-space:pre-line}
+.nm-shots{display:flex;flex-wrap:wrap;gap:10px}
+.nm .nm-shots>*{position:relative;display:grid;place-items:center;align-content:center;gap:5px;width:120px;height:96px;overflow:hidden;padding:0;border:2px solid var(--nm-line);border-radius:12px;background:none;color:var(--nm-muted);font-weight:700;cursor:pointer}
+.nm .nm-shots .add{border:2px dashed var(--nm-field)}
+.nm-shots .add:focus-within{outline:3px solid var(--nm-green);outline-offset:2px}
+.nm-shots .add input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+.nm-shots img{width:100%;height:100%;object-fit:cover}
+.nm-photo{display:block;max-width:100%;max-height:65dvh;margin:12px auto 0;border-radius:10px}
 .nm-page [data-key=back]{color:var(--nm-text)}
 .nm-scroll{flex:1;min-height:0;overflow:auto;padding:18px 16px 40px}
 .nm-board{position:relative;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 110px;align-items:start;max-width:980px;margin:0 auto}

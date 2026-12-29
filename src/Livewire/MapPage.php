@@ -6,6 +6,7 @@ use App\Livewire\Concerns\AuthorizesEveryRequest;
 use App\Models\Account;
 use Closure;
 use Illuminate\Contracts\View\View;
+use Illuminate\Http\UploadedFile;
 use InvalidArgumentException;
 use Ispgrid\NetworkMaps\Abilities;
 use Ispgrid\NetworkMaps\Topology\CableCutInService;
@@ -14,6 +15,7 @@ use Ispgrid\NetworkMaps\Topology\DeviceService;
 use Ispgrid\NetworkMaps\Topology\JoinService;
 use Ispgrid\NetworkMaps\Topology\MapQuery;
 use Ispgrid\NetworkMaps\Topology\NetworkStore;
+use Ispgrid\NetworkMaps\Topology\PhotoStore;
 use Ispgrid\NetworkMaps\Topology\PowerBudget;
 use Ispgrid\NetworkMaps\Topology\SplitterService;
 use Ispgrid\NetworkMaps\Topology\StaleTopology;
@@ -22,17 +24,22 @@ use Ispgrid\NetworkMaps\Topology\TraceService;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
 use Livewire\Component;
+use Livewire\WithFileUploads;
 
 #[Title('Network Maps')]
 #[Layout('layouts::app')]
 final class MapPage extends Component
 {
     use AuthorizesEveryRequest;
+    use WithFileUploads;
+
+    /** The photo that the browser has just sent, until addPhoto() keeps it. */
+    public ?UploadedFile $photo = null;
 
     /** The scripts of the page, in the order they are put into it. The first two are plain rules that are tested on their own. */
     public const SCRIPTS = [
         'networks.js', 'sockets.js', 'map/state.js', 'map/draw.js', 'map/picker.js', 'map/card.js', 'map/trace.js',
-        'map/add.js', 'map/dialogs.js', 'map/page.js', 'map/start.js',
+        'map/add.js', 'map/dialogs.js', 'map/notes.js', 'map/page.js', 'map/start.js',
     ];
 
     public function mount(): void
@@ -136,7 +143,7 @@ final class MapPage extends Component
             ->pluck('id')->map(fn ($cableId): int => (int) $cableId)->all();
         $this->authorizeCustomerCables($cables);
 
-        return $this->attempt(fn () => app(TopologyStore::class)->deletePlace($id, $revision));
+        return $this->attempt(fn () => app(PhotoStore::class)->deleting('place', $id, fn () => app(TopologyStore::class)->deletePlace($id, $revision)));
     }
 
     /** @return array{result: mixed, error: ?string, stale: bool} */
@@ -157,7 +164,40 @@ final class MapPage extends Component
         $this->authorize(Abilities::EDIT);
         $this->authorizeCustomerCables([$id]);
 
-        return $this->attempt(fn () => app(TopologyStore::class)->deleteCable($id, $revision));
+        return $this->attempt(fn () => app(PhotoStore::class)->deleting('cable', $id, fn () => app(TopologyStore::class)->deleteCable($id, $revision)));
+    }
+
+    /** @return array{result: mixed, error: ?string, stale: bool} */
+    public function saveNote(string $type, int $id, string $note, int $revision): array
+    {
+        $this->authorize(Abilities::EDIT);
+        $this->authorizeItem($type, $id);
+
+        return $this->attempt(fn () => app(TopologyStore::class)->saveNote($type, $id, $note, $revision));
+    }
+
+    /** @return array{result: mixed, error: ?string, stale: bool} */
+    public function addPhoto(string $type, int $id): array
+    {
+        $this->authorize(Abilities::EDIT);
+        $this->authorizeItem($type, $id);
+        $file = $this->photo;
+        $this->photo = null;
+
+        return $this->attempt(fn () => $file ? app(PhotoStore::class)->add($type, $id, $file, (int) auth()->id())
+            : throw new InvalidArgumentException('Choose a photo first.'));
+    }
+
+    /** @return array{result: mixed, error: ?string, stale: bool} */
+    public function removePhoto(int $id): array
+    {
+        $this->authorize(Abilities::EDIT);
+        $photo = app('db')->table('network_map_photos')->where('id', $id)->first();
+        if ($photo) {
+            $this->authorizeItem($photo->place_id ? 'place' : 'cable', (int) ($photo->place_id ?? $photo->cable_id));
+        }
+
+        return $this->attempt(fn () => app(PhotoStore::class)->remove($id));
     }
 
     /**
@@ -340,6 +380,16 @@ final class MapPage extends Component
         $this->authorizeCustomerCables(app(JoinService::class)->cablesTouching($placeId, $sockets));
     }
 
+    /** Customer permission is needed for anything on a customer or their drop. */
+    private function authorizeItem(string $type, int $id): void
+    {
+        if ($type === 'cable') {
+            $this->authorizeCustomerCables([$id]);
+        } elseif (app('db')->table('network_map_places')->where('id', $id)->where('kind', 'customer')->exists()) {
+            $this->authorize('view-customers');
+        }
+    }
+
     /** @param list<int> $cableIds */
     private function authorizeCustomerCables(array $cableIds): void
     {
@@ -366,6 +416,7 @@ final class MapPage extends Component
         return view('network-maps::map', ['script' => self::script(), 'canSeeCustomers' => $user->can('view-customers'), 'settings' => [
             'canEdit' => $user->can(Abilities::EDIT),
             'canSeeCustomers' => $user->can('view-customers'),
+            'photos' => url('network-maps/photos'),
             'basemap' => ['light' => config('network-maps.basemap_style'), 'dark' => config('network-maps.basemap_style_dark'), 'attribution' => config('network-maps.basemap_attribution')],
         ]]);
     }

@@ -10,13 +10,15 @@ The map and topology services are under development. Host integration, mobile wo
 
 Use an [ISPGrid checkout](https://github.com/ispgrid/ispgrid) with its development dependencies installed. See [Contributing](CONTRIBUTING.md) for the local install and test commands.
 
-The package stores its network records in the host database. Include the `network_map_` tables in backups alongside ISPGrid accounts. The map uses a network basemap and requires access to its configured provider. `NETWORK_MAPS_BASEMAP_STYLE` selects a MapLibre style URL and `NETWORK_MAPS_BASEMAP_STYLE_DARK` the one for dark mode; `NETWORK_MAPS_BASEMAP_ATTRIBUTION` supplies the provider's required attribution. Confirm that the provider permits the intended use before deployment. Map viewing and editing use separate `view-network-maps` and `edit-network-maps` permissions; customer details also require `view-customers`.
+The package stores its network records in the host database. Include the `network_map_` tables in backups alongside ISPGrid accounts. Photos are files in the `network-maps` folder of ISPGrid's private add-on storage, which its nightly backup covers. The map uses a network basemap and requires access to its configured provider. `NETWORK_MAPS_BASEMAP_STYLE` selects a MapLibre style URL and `NETWORK_MAPS_BASEMAP_STYLE_DARK` the one for dark mode; `NETWORK_MAPS_BASEMAP_ATTRIBUTION` supplies the provider's required attribution. Confirm that the provider permits the intended use before deployment. Map viewing and editing use separate `view-network-maps` and `edit-network-maps` permissions; customer details also require `view-customers`.
 
 ## Using the map
 
 Tap a pin or a cable to open its card. The bar at the bottom adds equipment and cables, tests a cut, and shows or hides names. Closures, splitter boxes and POPs have a page of their own, where one tap on a core and one on what it connects to makes a joint. The last change can be undone for ten seconds.
 
 A POP holds OLTs, LIUs and switches, each with a rack label. A core goes to an LIU port and on to a PON, or straight to a PON. Switch ports go to the inputs of an OLT, and each input can carry its VLAN numbers. A customer's trace follows the recorded joints from the drop to the PON; where a joint is missing, it says where the path stops.
+
+Every place and cable can have a note and up to ten photos. The browser makes a photo smaller before it is sent, and leaves out the location that a phone hides in it. Photos open only for staff who may see the map, and photos of a customer or their drop only for staff who may see customers.
 
 ## Networks
 

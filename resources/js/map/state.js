@@ -9,9 +9,10 @@ const DETAIL_ZOOM = 16;
 let graph = null, map = null;
 /**
  * What is open now. "card" is {place} or {cable}. "mode" is what taps on the map do: add, draw, route or cut.
- * "form" is a form on the card, kept as it is while the map is drawn again, so typed text stays.
+ * "form" is a form on the card, kept as it is while the map is drawn again, so typed text stays. "memo" is the same for
+ * the notes on a page.
  */
-const ui = {network: null, card: null, form: null, trace: null, cuts: null, mode: null, names: true, page: null, sel: null, ask: false, open: new Set()};
+const ui = {network: null, card: null, form: null, trace: null, cuts: null, mode: null, names: true, page: null, tab: 'work', memo: null, sel: null, ask: false, open: new Set()};
 
 const ICONS = {
     back: 'M10.5 19.5 3 12m0 0 7.5-7.5M3 12h18', x: 'M6 18 18 6M6 6l12 12', plus: 'M12 4.5v15m7.5-7.5h-15', more: 'M5 12h.01M12 12h.01M19 12h.01',
@@ -20,6 +21,7 @@ const ICONS = {
     find: 'm21 21-5.2-5.2m0 0A7.5 7.5 0 1 0 5.2 5.2a7.5 7.5 0 0 0 10.6 10.6Z',
     path: 'M6 21a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5ZM18 8a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5ZM8.5 18.5H15a3.5 3.5 0 0 0 0-7H9a3.5 3.5 0 0 1 0-7h6.5',
     edit: 'm16.9 4.5 1.6-1.7a1.9 1.9 0 1 1 2.7 2.7L6.8 19.8l-4.5 1.9 1.9-4.6L16.9 4.5Zm0 0 2.6 2.6', up: 'm4.5 15.75 7.5-7.5 7.5 7.5',
+    note: 'M19.5 14.25v-2.6a3.4 3.4 0 0 0-3.4-3.4h-1.5a1.1 1.1 0 0 1-1.1-1.1V5.6a3.4 3.4 0 0 0-3.4-3.4H8.25m0 12.8h7.5m-7.5 3H12M10.5 2.25H5.6c-.6 0-1.1.5-1.1 1.1v17.3c0 .6.5 1.1 1.1 1.1h12.8c.6 0 1.1-.5 1.1-1.1V11.25a9 9 0 0 0-9-9Z',
     bin: 'm14.7 9-.3 9m-4.8 0L9.3 9m10-3.2-1.1 13.9a2.2 2.2 0 0 1-2.3 2H8.1a2.2 2.2 0 0 1-2.3-2L4.8 5.8m14.4 0a48 48 0 0 0-14.4 0m-1.1.2 1.1-.2m14.4 0 1.1.2M15.7 5.4v-.9c0-1.2-.9-2.2-2-2.2a52 52 0 0 0-3.4 0c-1.1 0-2 1-2 2.2v.9',
 };
 const KINDS = {pop: ['POP', 'POP'], pole: ['Pole', 'P'], closure: ['Joint closure', 'JC'], splitter: ['Splitter box', 'FDB'], customer: ['Customer', ''], end: ['Loose cable end', '']};

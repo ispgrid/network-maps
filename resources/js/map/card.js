@@ -50,6 +50,7 @@ function placeMenu(place) {
     const pole = place.mounted_on_id && placeOf(place.mounted_on_id);
     return () => [
         canEdit && ['edit', 'Rename or edit', () => placeDialog(place)],
+        noteEntry({place: Number(place.id)}),
         canEdit && !pole && graph.networks.length > 1 && ['move', 'Move to another network', () => moveDialog(place)],
         pole && ['path', `Show ${pole.name}`, () => { closePage(); openCard({place: Number(pole.id)}); }],
         ...mountedOn(place).map(item => ['path', `Show ${item.name}`, () => openCard({place: Number(item.id)})]),
@@ -70,24 +71,24 @@ function placeCard(place) {
                 group.top[0].state === 'free' ? el('div', {class: 'nm-alert'}, 'Nothing feeds this splitter yet.') : el('div', {class: 'nm-row'}, group.top[0].core && dot(group.top[0].core), el('span', {}, group.top[0].sub, quiet(' comes in'))),
             ]),
             !boxes.length && el('div', {class: 'nm-alert'}, 'There is no splitter in this box yet.'),
-            wait && el('div', {class: 'nm-alert'}, `${listNames(wait.rows.map(row => row.label))} ${wait.rows.length === 1 ? 'is' : 'are'} not on a port.`)),
+            wait && el('div', {class: 'nm-alert'}, `${listNames(wait.rows.map(row => row.label))} ${wait.rows.length === 1 ? 'is' : 'are'} not on a port.`), noteLine({place: id})),
         actions(button('Open ports', () => openPage(id), 'key'))];
     }
-    if (place.kind === 'closure') return [title(), el('div', {class: 'nm-facts'}, el('div', {class: 'nm-quiet'}, `${plural(ends.length, 'fibre')} ${ends.length === 1 ? 'ends' : 'end'} here`), wide.map(cable => fibreLine(cable, id)), passingRows(place)), actions(button('Open splices', () => openPage(id), 'key'))];
+    if (place.kind === 'closure') return [title(), el('div', {class: 'nm-facts'}, el('div', {class: 'nm-quiet'}, `${plural(ends.length, 'fibre')} ${ends.length === 1 ? 'ends' : 'end'} here`), wide.map(cable => fibreLine(cable, id)), passingRows(place), noteLine({place: id})), actions(button('Open splices', () => openPage(id), 'key'))];
     if (place.kind === 'pop') {
         const devices = graph.devices.filter(device => Number(device.place_id) === id), pons = devices.filter(device => device.kind === 'olt').flatMap(device => Array.from({length: Number(device.ports)}, (_, index) => `d${device.id}.pon.${index + 1}`));
         const used = pons.filter(pon => Sockets.others(graph, id, pon).length).length, customers = pons.reduce((sum, pon) => sum + (Sockets.customersOn(graph, pon) ?? 0), 0);
         return [title(), el('div', {class: 'nm-facts'},
             devices.length ? el('div', {}, devices.map(device => el('div', {}, device.name, quiet(device.rack ? ` in ${device.rack}` : ' in no rack')))) : el('div', {class: 'nm-alert'}, 'No OLT, LIU or switch is written down yet.'),
-            el('div', {class: 'nm-quiet'}, [`${plural(ends.length, 'fibre')} out`, `${plural(used, 'PON')} in use`, canSeeCustomers && plural(customers, 'customer')].filter(Boolean).join(', '))),
+            el('div', {class: 'nm-quiet'}, [`${plural(ends.length, 'fibre')} out`, `${plural(used, 'PON')} in use`, canSeeCustomers && plural(customers, 'customer')].filter(Boolean).join(', ')), noteLine({place: id})),
         actions(button('Open POP', () => openPage(id), 'key'))];
     }
     if (place.kind === 'pole') {
         const passing = graph.waypoints.filter(item => Number(item.pole_id) === id).length;
-        return [title(), el('div', {class: 'nm-facts nm-quiet'}, `${plural(passing, 'fibre')} ${passing === 1 ? 'passes' : 'pass'} this pole.`),
+        return [title(), el('div', {class: 'nm-facts'}, el('div', {class: 'nm-quiet'}, `${plural(passing, 'fibre')} ${passing === 1 ? 'passes' : 'pass'} this pole.`), noteLine({place: id})),
             canEdit && actions(button('Mount a closure', () => startMount('closure', place)), button('Mount a splitter box', () => startMount('splitter', place)))];
     }
-    return [title(), el('div', {class: 'nm-facts'}, ends.map(cable => fibreLine(cable, id))), canEdit && actions(button('Continue this cable', () => startDrawing(place), 'key'))];
+    return [title(), el('div', {class: 'nm-facts'}, ends.map(cable => fibreLine(cable, id)), noteLine({place: id})), canEdit && actions(button('Continue this cable', () => startDrawing(place), 'key'))];
 }
 const actions = (...buttons) => el('div', {class: 'nm-big'}, buttons);
 
@@ -98,7 +99,7 @@ function customerCard(place, title) {
         account ? el('div', {class: 'nm-row'}, el('span', {class: `nm-tag ${isActive(place) ? 'good' : ''}`}, STATUS[account.status_id] ?? 'Unknown'), account.expiry && quiet(`until ${readDate(account.expiry)}`)) : null,
         account && el('div', {class: 'nm-quiet'}, account.username),
         box && el('div', {}, `${box.name}${port ? `, ${Sockets.title(graph, port)}` : ''}`),
-        stop && el('div', {class: 'nm-alert'}, stop.reason)),
+        stop && el('div', {class: 'nm-alert'}, stop.reason), noteLine({place: Number(place.id)})),
     !stop ? actions(button([icon('path'), 'Trace to POP'], () => traceCustomer(place), 'key'))
         : !drop ? canEdit && actions(button('Draw a cable', () => startDrawing(place), 'key'))
             : actions(HAS_PAGE.includes(stopped?.kind) && button(`Open ${stopped.name}`, () => openPage(Number(stopped.id)), 'key'), button([icon('path'), 'Show the path'], () => traceCustomer(place)))];
@@ -108,6 +109,7 @@ const readDate = text => { const date = new Date(String(text).replace(' ', 'T'))
 function cableMenu(cable) {
     return () => [
         canEdit && ['edit', 'Edit cable', () => cableDialog(cable)],
+        noteEntry({cable: Number(cable.id)}),
         canEdit && ['path', 'Change the route', () => startRoute(cable)],
         ...NetworkView.cableNetworks(graph, cable).filter(id => id !== ui.network).map(id => ['path', `Open ${networkName(id)}`, () => openNetwork(id)]),
         canEdit && ['bin', 'Delete', () => deleteCableDialog(cable), true],
@@ -122,7 +124,7 @@ function cableCard(cable) {
             inside.length > 1 && el('div', {class: 'nm-alert'}, `Runs between ${listNames(inside.map(networkName))}. It is one cable, shown in both.`),
             fibreLine(cable),
             carrying.slice(0, 5).map(([number, count]) => el('div', {class: 'nm-row'}, dot(number), el('span', {}, NetworkView.core(number, cable.cores).label, quiet(` ${plural(count, 'customer')}`)))),
-            carrying.length > 5 && el('div', {class: 'nm-quiet'}, `and ${carrying.length - 5} more cores with customers`)),
+            carrying.length > 5 && el('div', {class: 'nm-quiet'}, `and ${carrying.length - 5} more cores with customers`), noteLine({cable: Number(cable.id)})),
         canSeeCustomers && actions(button([icon('cut'), 'Test a cut here'], () => testCut(cable)))];
 }
 

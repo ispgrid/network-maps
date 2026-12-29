@@ -23,6 +23,8 @@ final class MapQuery
     public function snapshot(bool $canViewCustomers): array
     {
         $snapshot = $this->store->snapshot();
+        $snapshot['photos'] = $this->database->table('network_map_photos')->orderBy('id')->get(['id', 'place_id', 'cable_id'])
+            ->map(fn (object $row): array => (array) $row)->all();
         if ($canViewCustomers) {
             $ids = array_values(array_filter(array_column($snapshot['places'], 'account_id')));
             $accounts = $this->database->table('accounts')->whereIn('id', $ids)->whereNull('deleted_at')
@@ -57,6 +59,8 @@ final class MapQuery
         foreach (['waypoints', 'core_ends'] as $key) {
             $snapshot[$key] = array_values(array_filter($snapshot[$key], fn (array $row): bool => ! in_array($row['cable_id'], $removedCables, true)));
         }
+
+        $snapshot['photos'] = array_values(array_filter($snapshot['photos'], fn (array $photo): bool => ! in_array($photo['place_id'], $hidden, true) && ! in_array($photo['cable_id'], $removedCables, true)));
 
         return $snapshot + ['customers_on' => null, 'stops' => null, 'busy' => $busy];
     }

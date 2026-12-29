@@ -144,7 +144,7 @@ it('puts every map script into the page in order', function () {
 });
 
 it('gives no action a name that the browser keeps for lists', function () {
-    // The page has no public properties, so the browser sees an empty list, and "$wire.join" would be the list's own join.
+    // While a page has no public properties, the browser sees an empty list, and "$wire.join" would be the list's own join.
     $taken = ['at', 'concat', 'copyWithin', 'entries', 'every', 'fill', 'filter', 'find', 'findIndex', 'flat', 'flatMap', 'forEach', 'includes', 'indexOf',
         'join', 'keys', 'lastIndexOf', 'length', 'map', 'pop', 'push', 'reduce', 'reverse', 'shift', 'slice', 'some', 'sort', 'splice', 'unshift', 'values', 'with'];
 

@@ -29,6 +29,7 @@ function mapDatabase(int $steps = PHP_INT_MAX): Capsule
         $table->string('password')->nullable();
         $table->softDeletes();
     });
+    $database->schema()->create('users', fn (Blueprint $table) => $table->id());
     foreach (array_slice(mapMigrations(), 0, $steps) as $file) {
         (require $file)->up();
     }

@@ -1,0 +1,222 @@
+<?php
+
+use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Auth\Access\Response;
+use Illuminate\Contracts\Auth\Access\Gate;
+use Illuminate\Contracts\Auth\Factory;
+use Illuminate\Filesystem\Filesystem;
+use Illuminate\Filesystem\FilesystemManager;
+use Illuminate\Foundation\Application;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Facade;
+use Illuminate\Translation\ArrayLoader;
+use Illuminate\Translation\Translator;
+use Ispgrid\NetworkMaps\Http\PhotoController;
+use Ispgrid\NetworkMaps\Livewire\MapPage;
+use Ispgrid\NetworkMaps\Topology\CableCutInService;
+use Ispgrid\NetworkMaps\Topology\MapQuery;
+use Ispgrid\NetworkMaps\Topology\PhotoStore;
+use Ispgrid\NetworkMaps\Topology\StaleTopology;
+use Ispgrid\NetworkMaps\Topology\TopologyStore;
+use Ispgrid\NetworkMaps\Topology\TraceService;
+
+require_once __DIR__.'/../support.php';
+
+const PICTURES = [
+    'jpg' => '/9j/4AAQSkZJRgABAQEAYABgAAD//gA+Q1JFQVRPUjogZ2QtanBlZyB2MS4wICh1c2luZyBJSkcgSlBFRyB2ODApLCBkZWZhdWx0IHF1YWxpdHkK/9sAQwAIBgYHBgUIBwcHCQkICgwUDQwLCwwZEhMPFB0aHx4dGhwcICQuJyAiLCMcHCg3KSwwMTQ0NB8nOT04MjwuMzQy/9sAQwEJCQkMCwwYDQ0YMiEcITIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIy/8AAEQgAAgACAwEiAAIRAQMRAf/EAB8AAAEFAQEBAQEBAAAAAAAAAAABAgMEBQYHCAkKC//EALUQAAIBAwMCBAMFBQQEAAABfQECAwAEEQUSITFBBhNRYQcicRQygZGhCCNCscEVUtHwJDNicoIJChYXGBkaJSYnKCkqNDU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6g4SFhoeIiYqSk5SVlpeYmZqio6Slpqeoqaqys7S1tre4ubrCw8TFxsfIycrS09TV1tfY2drh4uPk5ebn6Onq8fLz9PX29/j5+v/EAB8BAAMBAQEBAQEBAQEAAAAAAAABAgMEBQYHCAkKC//EALURAAIBAgQEAwQHBQQEAAECdwABAgMRBAUhMQYSQVEHYXETIjKBCBRCkaGxwQkjM1LwFWJy0QoWJDThJfEXGBkaJicoKSo1Njc4OTpDREVGR0hJSlNUVVZXWFlaY2RlZmdoaWpzdHV2d3h5eoKDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uLj5OXm5+jp6vLz9PX29/j5+v/aAAwDAQACEQMRAD8A+f6KKKAP/9k=',
+    'png' => 'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAACXBIWXMAAA7EAAAOxAGVKw4bAAAAC0lEQVQImWNgQAYAAA4AAbGa6gYAAAAASUVORK5CYII=',
+    'webp' => 'UklGRiQAAABXRUJQVlA4IBgAAAAwAQCdASoCAAIAAUAmJaQAA3AA/v02aAA=',
+];
+
+/*
+ * The map of tests/fixtures/joins.json: POP 1, closure 2, box 3, customer 4. Cable 4 is the customer's drop.
+ */
+beforeEach(function () {
+    $this->database = mapDatabase();
+    fillFromFixture($this->database);
+    $connection = $this->database->getConnection();
+    $connection->table('users')->insert(['id' => 1]);
+    $this->folder = sys_get_temp_dir().'/network-maps-test-'.bin2hex(random_bytes(6));
+    $app = new Application(dirname(__DIR__, 2));
+    $this->disk = (new FilesystemManager($app))->build(['driver' => 'local', 'root' => $this->folder, 'throw' => true]);
+    $this->store = new TopologyStore($connection);
+    $this->photos = new PhotoStore($connection, $this->disk);
+    $this->table = fn (string $name) => $connection->table("network_map_{$name}");
+    $this->picture = function (string $type = 'jpg', ?string $name = null, string $more = ''): UploadedFile {
+        file_put_contents($path = tempnam(sys_get_temp_dir(), 'nm'), (isset(PICTURES[$type]) ? base64_decode(PICTURES[$type]) : $type).$more);
+
+        return new UploadedFile($path, $name ?? "photo.$type", null, null, true);
+    };
+
+    $this->gate = new class
+    {
+        /** @var list<string> */
+        public array $denied = [];
+
+        public function authorize(string $ability, mixed $arguments = []): Response
+        {
+            return in_array($ability, $this->denied, true) ? throw new AuthorizationException : Response::allow();
+        }
+    };
+    $app->instance('db', $this->database->getDatabaseManager());
+    $app->instance('translator', new Translator(new ArrayLoader, 'en'));
+    $app->instance('auth', new class implements Factory
+    {
+        public function guard($name = null)
+        {
+            return $this;
+        }
+
+        public function shouldUse($name): void {}
+
+        public function id(): int
+        {
+            return 1;
+        }
+    });
+    foreach ([TopologyStore::class => $this->store, PhotoStore::class => $this->photos, Gate::class => $this->gate] as $name => $instance) {
+        $app->instance($name, $instance);
+    }
+    Application::setInstance($app);
+    Facade::clearResolvedInstances();
+    Facade::setFacadeApplication($app);
+    $this->page = new MapPage;
+});
+
+afterEach(fn () => (new Filesystem)->deleteDirectory($this->folder));
+
+it('keeps the note when a place or cable is edited without one', function () {
+    $this->store->saveNote('place', 2, "Key at the shop.\nCall first.", 1);
+    $this->store->saveNote('cable', 3, 'Runs under the bridge', 1);
+    $place = (array) ($this->table)('places')->find(2);
+    $cable = (array) ($this->table)('cables')->find(3);
+    expect([$place['revision'], $cable['revision']])->toBe([2, 2]);
+
+    $this->store->savePlace(['name' => 'JC-New'] + array_diff_key($place, ['notes' => 0]), 2, 2);
+    $this->store->saveCable(['name' => 'New name'] + array_diff_key($cable, ['notes' => 0]), 3, 2);
+
+    expect(($this->table)('places')->find(2)->notes)->toBe("Key at the shop.\nCall first.")
+        ->and(($this->table)('cables')->find(3)->notes)->toBe('Runs under the bridge');
+});
+
+it('saves a note of 5,000 characters and refuses more', function () {
+    $long = str_repeat("\u{0905}", 5000);
+    expect($this->store->saveNote('place', 2, $long, 1)['notes'])->toBe($long);
+
+    expect(fn () => $this->store->saveNote('place', 2, $long.'x', 2))->toThrow(InvalidArgumentException::class, 'A note can have up to 5,000 characters.')
+        ->and(fn () => $this->store->saveNote('place', 2, 'late', 1))->toThrow(StaleTopology::class)
+        ->and(fn () => $this->store->saveNote('road', 2, 'x', 1))->toThrow(InvalidArgumentException::class)
+        ->and($this->store->saveNote('place', 2, "  \n ", 2)['notes'])->toBeNull();
+});
+
+it('accepts JPEG, PNG and WebP by content', function (string $type) {
+    $photo = $this->photos->add('place', 2, ($this->picture)($type, 'anything.svg'), 1);
+    $row = ($this->table)('photos')->find($photo['id']);
+
+    expect($photo)->toBe(['id' => (int) $row->id, 'place_id' => 2, 'cable_id' => null])
+        ->and($row->path)->toMatch("#^network-maps/photos/[A-Za-z0-9]{40}\\.$type$#")
+        ->and($this->disk->get($row->path))->toBe(base64_decode(PICTURES[$type]))
+        ->and((int) $row->added_by)->toBe(1)->and($row->created_at)->not->toBeNull();
+})->with(['jpg', 'png', 'webp']);
+
+it('refuses an SVG or a page that is named .jpg', function (string $content) {
+    expect(fn () => $this->photos->add('place', 2, ($this->picture)($content, 'photo.jpg'), 1))
+        ->toThrow(InvalidArgumentException::class, 'Only JPEG, PNG and WebP photos can be added.');
+    expect($this->disk->allFiles())->toBe([])->and(($this->table)('photos')->count())->toBe(0);
+})->with(['<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>', '<html><script>alert(1)</script></html>', '', 'GIF89a']);
+
+it('refuses the eleventh photo and one over 5 MB', function () {
+    foreach (range(1, 10) as $i) {
+        $this->photos->add('cable', 1, ($this->picture)(), 1);
+    }
+    expect(fn () => $this->photos->add('cable', 1, ($this->picture)(), 1))->toThrow(InvalidArgumentException::class, 'There are 10 photos already. Remove one first.')
+        ->and($this->disk->allFiles())->toHaveCount(10);
+
+    expect(fn () => $this->photos->add('place', 1, ($this->picture)(more: str_repeat('x', 5 * 1024 * 1024)), 1))
+        ->toThrow(InvalidArgumentException::class, 'A photo can be up to 5 MB.');
+    expect(fn () => $this->photos->add('place', 999, ($this->picture)(), 1))->toThrow(InvalidArgumentException::class, 'This map item no longer exists.');
+    expect($this->disk->allFiles())->toHaveCount(10);
+});
+
+it('needs edit permission to add and remove, and customer permission for a customer', function () {
+    $this->page->photo = ($this->picture)();
+    $id = $this->page->addPhoto('place', 4)['result']['id'];
+    expect($this->page->photo)->toBeNull();
+
+    $this->gate->denied = ['edit-network-maps'];
+    expect(fn () => $this->page->addPhoto('place', 2))->toThrow(AuthorizationException::class)
+        ->and(fn () => $this->page->removePhoto($id))->toThrow(AuthorizationException::class)
+        ->and(fn () => $this->page->saveNote('place', 2, 'x', 1))->toThrow(AuthorizationException::class);
+
+    $this->gate->denied = ['view-customers'];
+    foreach ([['place', 4], ['cable', 4]] as [$type, $item]) {
+        expect(fn () => $this->page->addPhoto($type, $item))->toThrow(AuthorizationException::class)
+            ->and(fn () => $this->page->saveNote($type, $item, 'x', 1))->toThrow(AuthorizationException::class);
+    }
+    expect(fn () => $this->page->removePhoto($id))->toThrow(AuthorizationException::class)
+        ->and($this->page->saveNote('place', 2, 'fine', 1)['error'])->toBeNull();
+
+    $this->gate->denied = [];
+    expect($this->page->removePhoto($id)['error'])->toBeNull()->and($this->disk->allFiles())->toBe([])
+        ->and($this->page->addPhoto('place', 2)['error'])->toBe('Choose a photo first.');
+});
+
+it('shows a photo of a customer only with customer permission', function () {
+    $open = $this->photos->add('place', 2, ($this->picture)(), 1)['id'];
+    $home = $this->photos->add('place', 4, ($this->picture)(), 1)['id'];
+    $drop = $this->photos->add('cable', 4, ($this->picture)(), 1)['id'];
+    $query = new MapQuery($this->store, $this->database->getConnection(), new TraceService($this->store));
+
+    expect($query->snapshot(true)['photos'])->toBe([['id' => $open, 'place_id' => 2, 'cable_id' => null], ['id' => $home, 'place_id' => 4, 'cable_id' => null], ['id' => $drop, 'place_id' => null, 'cable_id' => 4]])
+        ->and($query->snapshot(false)['photos'])->toBe([['id' => $open, 'place_id' => 2, 'cable_id' => null]]);
+
+    $allows = function (int $id): bool {
+        try {
+            return (new PhotoController)->path($id) !== '';
+        } catch (AuthorizationException) {
+            return false;
+        }
+    };
+    expect(array_map($allows, [$open, $home, $drop]))->toBe([true, true, true]);
+    $this->gate->denied = ['view-customers'];
+    expect(array_map($allows, [$open, $home, $drop]))->toBe([true, false, false]);
+    $this->gate->denied = ['view-network-maps'];
+    expect(array_map($allows, [$open, $home, $drop]))->toBe([false, false, false]);
+});
+
+it('deletes the files with their place or cable, and keeps them when the delete is refused', function () {
+    $this->photos->add('place', 1, ($this->picture)(), 1);
+    $this->photos->add('place', 2, ($this->picture)(), 1);
+    $this->photos->add('cable', 3, ($this->picture)(), 1);
+
+    expect($this->page->deletePlace(1, 1)['error'])->toBe('Remove or move connected fibres first.')->and($this->disk->allFiles())->toHaveCount(3)
+        ->and($this->page->deleteCable(3, 9)['stale'])->toBeTrue()->and($this->disk->allFiles())->toHaveCount(3)
+        ->and($this->page->deleteCable(3, 1)['error'])->toBeNull()->and($this->disk->allFiles())->toHaveCount(2)
+        ->and($this->page->deletePlace(2, (int) ($this->table)('places')->find(2)->revision)['error'])->toBeNull()->and($this->disk->allFiles())->toHaveCount(1)
+        ->and(($this->table)('photos')->count())->toBe(1);
+});
+
+it('copies the note to both halves of a cut cable and keeps the photos on the first', function () {
+    ($this->table)('places')->where('id', 1)->update(['latitude' => 21, 'longitude' => 79]);
+    ($this->table)('places')->where('id', 2)->update(['latitude' => 21, 'longitude' => 79.01]);
+    $this->store->saveNote('cable', 1, 'Tension wire is loose', 1);
+    $this->photos->add('cable', 1, ($this->picture)(), 1);
+    $closure = $this->store->savePlace(['kind' => 'closure', 'name' => 'JC-Mid', 'latitude' => 21, 'longitude' => 79.005, 'network_id' => 1]);
+
+    $cut = (new CableCutInService($this->database->getConnection()))->cutIn(1, (int) $closure['id'], 'A', 'B', 2, 1);
+
+    expect(($this->table)('cables')->whereIn('id', [$cut['first'], $cut['second']])->pluck('notes')->all())->toBe(['Tension wire is loose', 'Tension wire is loose'])
+        ->and(($this->table)('photos')->pluck('cable_id')->map(intval(...))->all())->toBe([$cut['first']])
+        ->and($this->disk->allFiles())->toHaveCount(1);
+});
+
+it('moves the note and photos of a loose end to the equipment that takes its place', function () {
+    $pole = (int) $this->store->savePlace(['kind' => 'pole', 'name' => 'Pole 1', 'latitude' => 21, 'longitude' => 79, 'network_id' => 1])['id'];
+    $end = (int) $this->store->savePlace(['kind' => 'end', 'name' => 'Loose end', 'latitude' => 21, 'longitude' => 79, 'mounted_on_id' => $pole])['id'];
+    $this->store->saveNote('place', $end, 'Coil tied to the pole', 1);
+    $this->photos->add('place', $end, ($this->picture)(), 1);
+
+    $closure = $this->store->savePlace(['kind' => 'closure', 'name' => 'JC-9', 'latitude' => 21, 'longitude' => 79, 'mounted_on_id' => $pole]);
+
+    expect($closure['notes'])->toBe('Coil tied to the pole')->and((int) ($this->table)('photos')->value('place_id'))->toBe((int) $closure['id']);
+});

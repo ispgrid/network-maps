@@ -16,6 +16,7 @@ use Ispgrid\NetworkMaps\Topology\DeviceService;
 use Ispgrid\NetworkMaps\Topology\JoinService;
 use Ispgrid\NetworkMaps\Topology\MapQuery;
 use Ispgrid\NetworkMaps\Topology\NetworkStore;
+use Ispgrid\NetworkMaps\Topology\PhotoStore;
 use Ispgrid\NetworkMaps\Topology\SplitterService;
 use Ispgrid\NetworkMaps\Topology\TopologyStore;
 use Ispgrid\NetworkMaps\Topology\TraceService;
@@ -32,6 +33,7 @@ class NetworkMapsServiceProvider extends ServiceProvider
         $this->app->bind(JoinService::class, fn ($app): JoinService => new JoinService($app['db']->connection()));
         $this->app->bind(DeviceService::class, fn ($app): DeviceService => new DeviceService($app['db']->connection()));
         $this->app->bind(SplitterService::class, fn ($app): SplitterService => new SplitterService($app['db']->connection()));
+        $this->app->bind(PhotoStore::class, fn ($app): PhotoStore => new PhotoStore($app['db']->connection(), $app['filesystem']->disk('addons')));
         $this->app->bind(CableCutInService::class, fn ($app): CableCutInService => new CableCutInService($app['db']->connection()));
     }
 

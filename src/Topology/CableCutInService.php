@@ -50,7 +50,7 @@ final class CableCutInService
             }
             $firstSlack = round((float) $cable->slack_metres * $firstLength / $total, 2);
             $base = [
-                'kind' => $cable->kind, 'cores' => $cable->cores, 'customer_core' => $cable->customer_core,
+                'kind' => $cable->kind, 'cores' => $cable->cores, 'customer_core' => $cable->customer_core, 'notes' => $cable->notes,
                 'created_at' => date('Y-m-d H:i:s'), 'updated_at' => date('Y-m-d H:i:s'),
             ];
             $first = (int) $this->database->table('network_map_cables')->insertGetId($base + [
@@ -72,6 +72,7 @@ final class CableCutInService
             foreach ($ends as $end) {
                 $this->database->table('network_map_core_ends')->where('id', $end->id)->update(['cable_id' => (int) $end->place_id === (int) $from->id ? $first : $second]);
             }
+            $this->database->table('network_map_photos')->where('cable_id', $cableId)->update(['cable_id' => $first]);
             $this->database->table('network_map_cables')->where('id', $cableId)->delete();
             foreach (array_keys($used) as $core) {
                 $connection = $this->database->table('network_map_connections')->insertGetId(['place_id' => $closureId, 'kind' => 'splice']);

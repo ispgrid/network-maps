@@ -35,7 +35,7 @@ function placeDialog(place) {
     const customer = place.kind === 'customer', name = field('Name', place.name, {maxlength: 120, required: true}), latitude = field('Latitude', place.latitude, {inputmode: 'decimal'}), longitude = field('Longitude', place.longitude, {inputmode: 'decimal'}), mounted = place.mounted_on_id;
     formDialog(`Edit ${lower(KINDS[place.kind][0])}`, [customer ? el('p', {class: 'nm-quiet'}, `${place.name}. The name comes from the customer's account.`) : name.box,
         mounted ? el('p', {class: 'nm-quiet'}, `It stands where ${placeOf(mounted)?.name ?? 'its pole'} stands.`) : el('details', {class: 'nm-details', open: customer}, el('summary', {}, 'Position'), latitude.box, longitude.box)], 'Save',
-    alert => change('Saved', () => send('savePlace', {kind: place.kind, name: customer ? place.name : name.input.value, latitude: latitude.input.value, longitude: longitude.input.value, account_id: place.account_id, mounted_on_id: mounted, notes: place.notes}, Number(place.id), Number(place.revision)), null, {alert}));
+    alert => change('Saved', () => send('savePlace', {kind: place.kind, name: customer ? place.name : name.input.value, latitude: latitude.input.value, longitude: longitude.input.value, account_id: place.account_id, mounted_on_id: mounted}, Number(place.id), Number(place.revision)), null, {alert}));
 }
 function moveDialog(place) {
     const others = sortedNetworks().filter(network => Number(network.id) !== Number(place.network_id)), network = chooser('Network', others.map(item => [item.id, item.name]), others[0].id);
@@ -44,7 +44,7 @@ function moveDialog(place) {
 }
 function deletePlaceDialog(place) {
     const ends = Sockets.ending(graph, place.id).length, inside = graph.connections.filter(item => Number(item.place_id) === Number(place.id)).length, devices = graph.devices.filter(item => Number(item.place_id) === Number(place.id)).length;
-    formDialog(`Delete ${place.name}?`, [el('p', {class: 'nm-quiet'}, [ends && ['closure', 'splitter'].includes(place.kind) ? `${plural(ends, 'fibre')} will stay on the map with a loose end.` : '', inside || devices ? 'Everything that is written down inside it goes too.' : '', 'This cannot be undone.'].filter(Boolean).join(' '))], 'Delete',
+    formDialog(`Delete ${place.name}?`, [el('p', {class: 'nm-quiet'}, [ends && ['closure', 'splitter'].includes(place.kind) ? `${plural(ends, 'fibre')} will stay on the map with a loose end.` : '', inside || devices ? 'Everything that is written down inside it goes too.' : '', place.notes || photosOf({place: place.id}).length ? 'Its note and photos go too.' : '', 'This cannot be undone.'].filter(Boolean).join(' '))], 'Delete',
         alert => change(`${place.name} deleted`, () => send('deletePlace', Number(place.id), Number(place.revision)), null, {alert}), {danger: true});
 }
 
@@ -56,7 +56,7 @@ function cableDialog(cable) {
 }
 function deleteCableDialog(cable) {
     const count = Sockets.customersOn(graph, `k${cable.id}`);
-    formDialog(`Delete ${lower(Sockets.cableName(graph, cable))}?`, [count > 0 && el('div', {class: 'nm-alert bad'}, `${plural(count, 'customer')} will lose the path to the POP.`), el('p', {class: 'nm-quiet'}, 'Its joints go too. Other cables stay. This cannot be undone.')], 'Delete',
+    formDialog(`Delete ${lower(Sockets.cableName(graph, cable))}?`, [count > 0 && el('div', {class: 'nm-alert bad'}, `${plural(count, 'customer')} will lose the path to the POP.`), el('p', {class: 'nm-quiet'}, `Its joints${cable.notes || photosOf({cable: cable.id}).length ? ', note and photos' : ''} go too. Other cables stay. This cannot be undone.`)], 'Delete',
         alert => change('Cable deleted', () => send('deleteCable', Number(cable.id), Number(cable.revision)), null, {alert}), {danger: true});
 }
 function cutInDialog(place, cable) {

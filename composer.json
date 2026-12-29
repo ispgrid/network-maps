@@ -15,7 +15,8 @@
         "ispgrid": {
             "name": "Network Maps",
             "core": ["0.1"],
-            "providers": ["Ispgrid\\NetworkMaps\\NetworkMapsServiceProvider"]
+            "providers": ["Ispgrid\\NetworkMaps\\NetworkMapsServiceProvider"],
+            "paths": ["network-maps"]
         }
     }
 }
