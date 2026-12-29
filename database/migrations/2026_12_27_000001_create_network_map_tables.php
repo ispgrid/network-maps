@@ -8,6 +8,14 @@ return new class extends Migration
 {
     public function up(): void
     {
+        // ISPGrid's "addon remove --delete-data" forgets this migration but cannot drop tables, as they are in its own
+        // database. Installing again starts fresh, so what is left of the old map goes first.
+        Schema::withoutForeignKeyConstraints(function (): void {
+            foreach (['photos', 'core_ends', 'devices', 'connections', 'waypoints', 'cables', 'places', 'networks'] as $table) {
+                Schema::dropIfExists("network_map_$table");
+            }
+        });
+
         Schema::create('network_map_places', function (Blueprint $table): void {
             $table->id();
             $table->string('kind', 20);

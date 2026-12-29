@@ -33,3 +33,18 @@ it('creates isolated topology tables with unique core endpoints', function () {
     expect(fn () => $database->table('network_map_core_ends')->insert(['connection_id' => 1, 'place_id' => 1, 'cable_id' => 1, 'core_number' => 1]))
         ->toThrow(QueryException::class);
 });
+
+it('installs again after ISPGrid removed the add-on with its data', function () {
+    // "ispgrid addon remove --delete-data" forgets the migrations and deletes the photos, but it cannot drop tables.
+    $database = mapDatabase();
+    fillFromFixture($database);
+    $database->table('network_map_photos')->insert(['place_id' => 1, 'path' => 'network-maps/photos/gone.jpg', 'created_at' => '2026-12-29 10:00:00']);
+    foreach (mapMigrations() as $file) {
+        (require $file)->up();
+    }
+
+    expect($database->table('network_map_networks')->pluck('name')->all())->toBe(['Main network']);
+    foreach (['places', 'cables', 'waypoints', 'connections', 'core_ends', 'devices', 'photos'] as $table) {
+        expect($database->table("network_map_$table")->count())->toBe(0);
+    }
+});
