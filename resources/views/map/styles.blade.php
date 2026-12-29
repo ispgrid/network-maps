@@ -228,8 +228,8 @@ form .nm-alert,.nm-tiles+.nm-alert{margin-top:12px}
 .nm-group>header:has(.nm-btn){flex-wrap:wrap}
 .nm-group>header .nm-btn{width:100%}
 .c3 .nm-group>header{display:block;position:relative}
-.c3 .nm-group>header:has(.nm-round) h3{padding-right:30px}
-.c3 .nm-group>header .nm-round{position:absolute;top:-10px;right:-8px;width:40px;height:40px}
+.c3 .nm-group>header:has(.nm-round) h3{padding-right:32px}
+.c3 .nm-group>header .nm-round{position:absolute;top:-10px;right:0;width:40px;height:40px}
 .c3 .nm-more-rows{padding:0 2px}
 .nm-bar{padding:9px 10px}
 .nm-bar .nm-btn{padding:0 12px}

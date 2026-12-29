@@ -12,6 +12,12 @@ Use an [ISPGrid checkout](https://github.com/ispgrid/ispgrid) with its developme
 
 The package stores its network records in the host database. Include the `network_map_` tables in backups alongside ISPGrid accounts. The map uses a network basemap and requires access to its configured provider. `NETWORK_MAPS_BASEMAP_STYLE` selects a MapLibre style URL and `NETWORK_MAPS_BASEMAP_STYLE_DARK` the one for dark mode; `NETWORK_MAPS_BASEMAP_ATTRIBUTION` supplies the provider's required attribution. Confirm that the provider permits the intended use before deployment. Map viewing and editing use separate `view-network-maps` and `edit-network-maps` permissions; customer details also require `view-customers`.
 
+## Using the map
+
+Tap a pin or a cable to open its card. The bar at the bottom adds equipment and cables, tests a cut, and shows or hides names. Closures, splitter boxes and POPs have a page of their own, where one tap on a core and one on what it connects to makes a joint. The last change can be undone for ten seconds.
+
+A POP holds OLTs, LIUs and switches, each with a rack label. A core goes to an LIU port and on to a PON, or straight to a PON. Switch ports go to the inputs of an OLT, and each input can carry its VLAN numbers. A customer's trace follows the recorded joints from the drop to the PON; where a joint is missing, it says where the path stops.
+
 ## Networks
 
 Equipment belongs to a named network. Open one network to work in it, or Full network to see every network together. A cable can run between networks and is shown in both; its networks follow from the equipment at its ends. Equipment mounted on a pole follows the pole. Tracing and cut simulation always use every network. Anyone with `edit-network-maps` can create, rename and delete networks and move equipment; a network must be empty to be deleted, and one is always kept.
