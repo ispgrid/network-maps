@@ -59,7 +59,7 @@
 .nm-pin.pop,.nm-pin.closure,.nm-pin.splitter,.nm-pin.chamber,.nm-pin.building,.nm-pin.tower{display:grid;place-items:center;width:34px;height:34px;border-radius:9px;color:#fff;font-size:11px;font-weight:800}
 .nm-pin.building{position:relative;background:#0e7490}.nm-pin.building.affected{background:#dc2626}.nm-pin .nm-i{width:20px;height:20px}
 .nm-pin.building b{position:absolute;right:-13px;top:-13px;min-width:23px;padding:0 5px;border:2px solid #fff;border-radius:12px;background:#15803d;font-size:12px;line-height:19px;text-align:center}.nm-pin.building.affected b{background:#991b1b}
-.nm-pin.tower{background:#18181b}.nm-radio{stroke:var(--nm-text)}.nm-sector{fill:#0284c7;fill-opacity:.16;stroke:#0369a1;stroke-opacity:.6}.nm-sector.faded{opacity:.4}
+.nm-pin.tower{background:#18181b}.nm-radio{stroke:var(--nm-text)}.nm-radio.line{stroke:var(--nm-muted)}.nm-sector{fill:#0284c7;fill-opacity:.16;stroke:#0369a1;stroke-opacity:.6}.nm-sector.faded{opacity:.4}
 .nm-pin.chamber{background:#57534e}.nm-under{stroke:#57534e}.dark .nm-under{stroke:#a8a29e}
 .nm-pin.pop{background:#15803d}.nm-pin.closure{background:#334155}.nm-pin.splitter{background:#b45309}
 .nm-pin.pole{width:15px;height:15px;background:#6b8571}

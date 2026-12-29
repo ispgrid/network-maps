@@ -189,7 +189,7 @@ const Sockets = (() => {
     }
 
     function linkGroup(graph, placeId, links) {
-        const on = names => { const inputs = names.filter(name => name[0] === 'd' && parse(name).name === 'in').map(name => find(graph.devices, parse(name).id).name), rest = names.filter(name => name[0] === 'c' || parse(name).name !== 'in').map(name => name[0] === 'c' ? `Goes on to ${farEnd(graph, placeId, find(graph.cables, parse(name).id))?.name ?? '?'}` : title(graph, name)); return [...(inputs.length ? [`Feeds ${inputs.join(', ')}`] : []), ...rest].join('. ') || 'Not linked'; };
+        const on = names => { const inputs = names.filter(name => name[0] === 'd' && parse(name).name === 'in').map(name => find(graph.devices, parse(name).id).name), rest = names.filter(name => name[0] === 'c' || parse(name).name !== 'in').map(name => name[0] === 'c' ? `Goes on to ${farEnd(graph, placeId, find(graph.cables, parse(name).id))?.name ?? '?'}` : title(graph, name)); return [...(inputs.length ? [`Feeds ${inputs.length > 2 ? plural(inputs.length, 'sector') : inputs.join(', ')}`] : []), ...rest].join('. ') || 'Not linked'; };
         return {key: 'links', kind: 'links', item: null, column: find(graph.places, placeId).kind === 'tower' ? 0 : 3, title: 'Radio links', note: 'To other sites', full: true, empty: false, top: [],
             rows: links.map(link => { const id = `c${link.id}.1`; return {id, number: null, label: farEnd(graph, placeId, link)?.name ?? '?', sub: on(others(graph, placeId, id)), state: state(graph, placeId, id)}; })};
     }

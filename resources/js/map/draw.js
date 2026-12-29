@@ -50,7 +50,7 @@ function drawCable(cable, {view, far, kept, traced, cut, dimmed}) {
     if (points.length < 2 || (from.mounted_on_id && from.mounted_on_id === to.mounted_on_id && isInside(from))) return;
     if (chosen) L.polyline(points, {color: '#22c55e', weight: 15, opacity: .55, interactive: false}).addTo(layers.cables);
     if (Number(cable.underground)) L.polyline(points, {className: 'nm-under', weight: drop ? 10 : 12, opacity: faded || (dimmed && !traced) ? .35 : 1, interactive: false}).addTo(layers.cables);
-    L.polyline(points, {className: radio && !cut && !traced ? 'nm-radio' : '', color: cut ? '#dc2626' : traced ? '#a855f7' : LINES[cable.kind], opacity: faded || (dimmed && !traced) ? .35 : 1, weight: traced ? 8 : drop ? 3.5 : 5, dashArray: cut ? '3 11' : radio ? (traced ? '1 14' : '1 10') : drop && !traced ? '6 6' : null, interactive: false}).addTo(layers.cables);
+    L.polyline(points, {className: radio && !cut && !traced ? `nm-radio ${drop ? 'line' : ''}` : '', color: cut ? '#dc2626' : traced ? '#a855f7' : LINES[cable.kind], opacity: faded || (dimmed && !traced) ? .35 : 1, weight: traced ? 8 : isLine(cable) ? 2.5 : drop ? 3.5 : 5, dashArray: cut ? '3 11' : radio ? (traced ? '1 14' : drop ? '1 8' : '1 10') : drop && !traced ? '6 6' : null, interactive: false}).addTo(layers.cables);
     // A wide line that is not seen, so a thumb can hit a thin cable.
     L.polyline(points, {className: 'nm-hit', weight: 24, opacity: 0, bubblingMouseEvents: false}).on('click', event => tapCable(cable, event.latlng)).addTo(layers.cables);
     if (ui.names && cable.name && !faded && !dimmed && map.getZoom() >= DETAIL_ZOOM) label(middle(points), cable.name, 'cable');

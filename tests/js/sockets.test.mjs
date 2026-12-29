@@ -209,3 +209,12 @@ test('names radio in a sentence', () => {
     assert.equal(group(graph, POP, 'd3').rows[3].sub, 'the radio link Demo POP to Tower Hill');
     assert.equal(group(graph, POP, 'links').rows[0].sub, 'Switch 1 port 4');
 });
+
+test('counts the sectors that a radio link feeds when there are more than two', () => {
+    const graph = map([[TOWER, 'c5.1', 'd6.in.1']]), sector = graph.devices.find(device => device.id === 6), first = graph.core_ends.at(-1);
+    [501, 502].forEach(id => {
+        graph.devices.push({ ...sector, id, name: `Sector ${id}` });
+        graph.core_ends.push({ ...first, id: id + 1000, device_id: id });
+    });
+    assert.equal(group(graph, TOWER, 'links').rows[0].sub, 'Feeds 3 sectors');
+});

@@ -26,6 +26,8 @@ Underground chambers work like poles: cables pass through them, closures and spl
 
 An apartment building is one pin. Its page shows the floors and flats, the splitter boxes in the building, and which customer is in which flat. Adding a customer to a flat also adds the drop, on the first free splitter port in the building, with an estimated length of 6 m plus 4 m for each floor in between.
 
+A tower holds sectors, each with the way it faces, its width and its band, and the customers it serves. Radio links join two sites, such as a POP and a tower: at the POP a link goes to a switch port, at a tower it feeds sectors or the next link. A customer on radio is traced over the links to the POP, and a link can be tested as if it were down. Power estimates and break finding are for fibre only.
+
 ## Networks
 
 Equipment belongs to a named network. Open one network to work in it, or Full network to see every network together. A cable can run between networks and is shown in both; its networks follow from the equipment at its ends. Equipment mounted on a pole follows the pole. Tracing and cut simulation always use every network. Anyone with `edit-network-maps` can create, rename and delete networks and move equipment; a network must be empty to be deleted, and one is always kept.

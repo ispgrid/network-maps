@@ -122,7 +122,7 @@ function towerBar(place, groups) {
     if (line && !ui.ask) return ['', el('div', {}, title(line), el('small', {}, title(sel.pair.find(id => id !== line)))), canEdit && [sectors.length > 1 && button([icon('move'), 'Move'], () => choose({move: line})), round('bin', 'Take off this sector', () => { ui.ask = true; drawPage(); }, 'red')], round('x', 'Close', () => choose(null))];
     if (sel) return null;
     const wait = groups.some(group => group.kind === 'wait');
-    return ['', el('div', {class: 'nm-quiet'}, !canEdit ? 'Tap a line or a customer to see what it is.' : wait ? 'Tap the customer without a sector, then + Customer in the sector.' : 'Tap a customer to move or remove them. Join a radio link to the input of a sector.')];
+    return ['', el('div', {class: 'nm-quiet'}, !canEdit ? 'Tap a line or a customer to see what it is.' : wait ? 'Tap the customer without a sector, then + Customer in the sector.' : `${canSeeCustomers ? 'Tap a customer to move or remove them. ' : ''}Join a radio link to the input of a sector.`)];
 }
 function emptyTower(place) {
     return el('div', {class: 'nm-empty-page'}, el('h3', {}, 'Nothing on this tower yet'), el('p', {}, canEdit ? 'Add a sector for the customers it serves. To feed it, add a radio link to a POP or another tower.' : 'Someone with edit permission can add its sectors.'), canEdit && button('Add a radio link', () => startRadio(place), 'key'));
