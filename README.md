@@ -28,7 +28,7 @@ The panel is in maintenance for a minute or two; customers stay online. Then:
 2. Open **Add-ons, Network Maps**. The map starts with one empty network.
 3. Tap **Add**, choose POP and tap the map where it stands. Add poles, closures and splitter boxes the same way, draw the cables between them, then open a closure, box or POP to join the cores.
 
-The panel's own server sends the map code. Only the background map comes from outside: the browsers of your staff load it from [OpenFreeMap](https://openfreemap.org), which sees which area they look at. It is a free service without a guarantee. To use another provider, see the settings under [Development](#development).
+The panel's own server sends the map code. Only the background map comes from outside: the browsers of your staff load it from [OpenFreeMap](https://openfreemap.org), which sees the area they look at and the web address of your panel, and keeps that address in its logs for 7 days ([privacy policy](https://openfreemap.org/privacy/)). It does not get your network, cables or customers. It is a free service without a guarantee and [can stop without notice](https://openfreemap.org/tos/); your network then still shows, without the streets behind it. To use another provider, see the settings under [Development](#development).
 
 ### Update, back up and remove
 
@@ -66,6 +66,31 @@ A tower holds sectors, each with the way it faces, its width and its band, and t
 
 Equipment belongs to a named network. Open one network to work in it, or Full network to see every network together. A cable can run between networks and is shown in both; its networks follow from the equipment at its ends. Equipment mounted on a pole follows the pole. Tracing and cut simulation always use every network. Anyone with `edit-network-maps` can create, rename and delete networks and move equipment; a network must be empty to be deleted, and one is always kept.
 
+## Built with
+
+Network Maps stands on the work of these projects. Thank you to everyone who builds and maintains them.
+
+**The background map**
+- [OpenStreetMap](https://www.openstreetmap.org/copyright) and its contributors: the map data (ODbL)
+- [OpenFreeMap](https://openfreemap.org): sends the map, free of charge. If it saves you money, please [sponsor it](https://github.com/sponsors/hyperknot)
+- [OpenMapTiles](https://www.openmaptiles.org/): how the map data is arranged, and the light (Positron) and dark (Dark Matter) looks (BSD 3-Clause, design CC BY 4.0)
+- [CARTO](https://github.com/CartoDB/CartoDB-basemaps): both looks come from its basemaps, designed by Stamen and Paul Norman (CC BY 3.0)
+- [Noto Sans](https://fonts.google.com/noto): the letters on the map (SIL Open Font License)
+
+**The map page**
+- [Leaflet](https://leafletjs.com): the map you move, with its pins and cables (BSD 2-Clause)
+- [MapLibre GL JS](https://maplibre.org): draws the background map (BSD 3-Clause)
+- [MapLibre GL Leaflet](https://github.com/maplibre/maplibre-gl-leaflet): joins the two (ISC)
+- [Heroicons](https://heroicons.com) and [Feather](https://feathericons.com): icons (MIT)
+
+**Underneath**
+- [ISPGrid](https://github.com/ispgrid/ispgrid), with [Laravel](https://laravel.com) and [Livewire](https://livewire.laravel.com)
+- [Pest](https://pestphp.com) and [Laravel Pint](https://github.com/laravel/pint): tests and code style
+
+"Directions" opens [Google Maps](https://www.google.com/maps) in a new page; the map itself uses nothing from Google.
+
+Each keeps its own licence. Network Maps is not affiliated with or endorsed by any of these projects.
+
 ## License
 
-[MIT](LICENSE).
+Network Maps is open source under the [MIT License](LICENSE). The licences of the map libraries and icons it carries are in [`resources/lib`](resources/lib).

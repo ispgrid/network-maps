@@ -153,6 +153,7 @@ function fitNetwork() {
 
 function startMap() {
     map = L.map(root.querySelector('#nm-map'), {zoomControl: !isPhone()}).setView([20.5937, 78.9629], 5);
+    map.attributionControl.setPrefix(`${map.attributionControl.options.prefix} | <a href="https://maplibre.org" target="_blank" rel="noopener">MapLibre</a>`);
     map.createPane('nm-areas').style.zIndex = 350;
     map.getPane('nm-areas').style.pointerEvents = 'none';
     Object.keys(layers).forEach(name => { layers[name] = L.layerGroup().addTo(map); });

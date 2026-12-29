@@ -42,3 +42,15 @@ it('sends nothing else', function () {
         expect(fn () => (new LibraryController)(Request::create('/'), $file))->toThrow(NotFoundHttpException::class);
     }
 });
+
+it('credits the makers of the background map with links, as their licences ask', function () {
+    $credit = (require dirname(__DIR__, 2).'/config/network-maps.php')['basemap_attribution'];
+
+    foreach (['OpenFreeMap' => 'https://openfreemap.org', 'OpenMapTiles' => 'https://www.openmaptiles.org/', 'OpenStreetMap' => 'https://www.openstreetmap.org/copyright'] as $name => $url) {
+        expect($credit)->toContain('<a href="'.$url.'" target="_blank" rel="noopener">'.$name.'</a>');
+    }
+});
+
+it('carries the licence of the icons it uses', function (string $file, string $owner) use ($folder) {
+    expect((string) @file_get_contents($folder.'lib/'.$file))->toContain($owner)->toContain('Permission is hereby granted, free of charge');
+})->with([['heroicons.LICENSE.txt', 'Tailwind Labs, Inc.'], ['feather.LICENSE.txt', 'Cole Bemis']]);
