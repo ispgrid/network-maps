@@ -1,30 +1,74 @@
 # Network Maps for ISPGrid
 
-Network Maps is an ISPGrid add-on for recording fibre and radio networks on a map, on a phone in the field or at a desk. It answers three questions: which way a customer is connected, who loses service when a cable is cut, and where to look when an OTDR shows a break.
+An add-on for [ISPGrid](https://github.com/ispgrid/ispgrid) that records your fibre and radio network on a map, on a phone in the field or at a desk. It answers three questions: which way a customer is connected, who loses service when a cable is cut, and where to look when an OTDR shows a break.
 
-![A POP with fibre, LIU, OLT and switch, and the joints between them](art/pop.png)
+> [!WARNING]
+> **Preview: not ready for production yet.** Like ISPGrid itself, it can bring breaking changes until v1.0.0. Read the release notes before you upgrade.
 
-![A splitter box with its customers](art/splitter-box.png)
+![Three networks on one map, with a POP, closures, splitter boxes, a building and a tower](art/map.png)
 
-![A tower with sectors, radio customers and a radio link](art/tower.png)
+## What it does
+
+- **The whole network on a map:** POPs, poles, underground chambers, closures, splitter boxes, apartment buildings, towers, customers, and the cables and radio links between them.
+- **Every core and joint:** core colours, splitters, LIUs, OLTs with their PONs and VLANs, and switches. Tap a core, then tap what it connects to.
+- **Trace a customer** from the drop to the PON, with the length of each part and an estimate of the signal.
+- **Test a cut** and see who would lose service. Nothing is saved.
+- **Find a break** from an OTDR reading: the map marks the spot and how far around it to look.
+- **Many networks,** each on its own or all together, with cables that run between them.
+- **Notes and photos** on every place and cable.
+- **Permissions** on the Roles screen, none given to a role on install: **View network maps** and **Edit network maps**. Names and places of customers also need the permission to view customers.
+
+Not yet: other languages (the map is in English only), and checks on real phones outdoors and with real OTDR readings.
+
+## Pictures
 
 The networks and people in the pictures are made up.
 
-## Status
+**Trace a customer to the POP**
 
-There is no release yet, so the install command below does not work until the first one is listed. The map and its pages are tested with a clean install of ISPGrid v0.1.39 on MariaDB, and with 2,000 customers. Checks on real phones outdoors and with real OTDR readings are still to be done. The map is in English only.
+![The path of a customer from the drop to the PON](art/trace.png)
+
+**Test a cut**
+
+![A cable cut as a test, with the customers who lose service](art/test-cut.png)
+
+**Find a break from an OTDR reading**
+
+![The likely spot of a break, 200 m from the POP](art/break.png)
+
+**On a phone, in light and dark**
+
+<p>
+<img src="art/phone-trace.png" width="32%" alt="A trace on a phone">
+<img src="art/phone-break.png" width="32%" alt="A break on a phone">
+<img src="art/phone-dark.png" width="32%" alt="A test cut on a phone in dark mode">
+</p>
+
+**Inside a POP**
+
+![A POP with fibre, LIU, OLT and switch, and the joints between them](art/pop.png)
+
+**Inside a splitter box**
+
+![A splitter box with its customers](art/splitter-box.png)
+
+**A tower**
+
+![A tower with sectors, radio customers and a radio link](art/tower.png)
 
 ## Install
 
-You need a server with ISPGrid v0.1.39 or newer. Older versions are not tested. On the server:
+It needs ISPGrid v0.1.39 or newer. Older versions are not tested.
 
-```sh
-sudo ispgrid addon add ispgrid/network-maps
+This preview is not in the [ISPGrid add-on list](https://github.com/ispgrid/addons) yet, so nobody has reviewed its code. Use it on a test server. `--allow-unlisted` says that you know this:
+
+```bash
+sudo ispgrid addon add ispgrid/network-maps --allow-unlisted
 ```
 
 The panel is in maintenance for a minute or two; customers stay online. Then:
 
-1. Open **System, Roles** and tick **View network maps** or **Edit network maps** for your staff. Names and places of customers also need the permission to view customers.
+1. Open **System, Roles** and tick **View network maps** or **Edit network maps** for your staff.
 2. Open **Add-ons, Network Maps**. The map starts with one empty network.
 3. Tap **Add**, choose POP and tap the map where it stands. Add poles, closures and splitter boxes the same way, draw the cables between them, then open a closure, box or POP to join the cores.
 

@@ -1,6 +1,6 @@
 {
     "name": "ispgrid/network-maps",
-    "description": "Fibre network mapping for ISPGrid.",
+    "description": "Fibre and radio networks on a map for ISPGrid: trace customers, test cuts and find breaks.",
     "type": "library",
     "license": "MIT",
     "require": {
