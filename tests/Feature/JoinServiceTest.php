@@ -176,3 +176,11 @@ it('removes a splitter only when nothing is joined to it', function () {
     $this->splitters->remove(2, 2, 3);
     expect($this->database->table('network_map_connections')->where('id', 2)->exists())->toBeFalse();
 });
+
+it('leaves the customer on the core that is joined when a second core of the drop is joined', function () {
+    $this->database->table('network_map_cables')->where('id', 4)->update(['cores' => 2]);
+    ($this->join)(3, 'c4.1', 's3.1');
+    ($this->join)(3, 'c4.2', 's3.2');
+
+    expect((int) $this->database->table('network_map_cables')->where('id', 4)->value('customer_core'))->toBe(1);
+});

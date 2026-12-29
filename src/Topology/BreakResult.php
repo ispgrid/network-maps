@@ -14,6 +14,7 @@ final readonly class BreakResult
      * @param  ?int  $stoppedAtPlaceId  where the recorded fibre ends, or where the splitter is
      * @param  int  $near  metres each way to look in first
      * @param  int  $wide  metres each way that the reading can be off at most
+     * @param  bool  $hidden  the break can also be in a drop that this person may not see
      */
     public function __construct(
         public array $spots,
@@ -23,5 +24,6 @@ final readonly class BreakResult
         public ?int $splitterId,
         public int $near,
         public int $wide,
+        public bool $hidden = false,
     ) {}
 }

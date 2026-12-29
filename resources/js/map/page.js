@@ -45,7 +45,8 @@ const TABS = {closure: 'Splices', splitter: 'Ports', pop: 'Connections', buildin
 function showTab(tab) { ui.tab = tab; ui.sel = null; ui.ask = false; drawPage(); }
 /** The notes stay as they are while the page is drawn again, so typed text is kept. */
 function pageNotes(place) {
-    if (ui.memo?.place !== Number(place.id)) ui.memo = {place: Number(place.id), box: notesBox({place: Number(place.id)})};
+    if (ui.memo?.place !== Number(place.id) || !canEdit) ui.memo = {place: Number(place.id), box: notesBox({place: Number(place.id)})};
+    ui.memo.box.follow();
     return ui.memo.box;
 }
 

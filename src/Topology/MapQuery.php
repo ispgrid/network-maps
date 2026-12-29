@@ -58,12 +58,17 @@ final class MapQuery
                 }
             }
         }
+        // How many customers are on a sector is not for this person either.
+        $onAir = array_column(array_filter($snapshot['core_ends'], fn (array $end): bool => in_array($end['cable_id'], $removedCables, true)), 'connection_id');
+        $onAir = array_column(array_filter($snapshot['core_ends'], fn (array $end): bool => $end['socket'] === 'air' && in_array($end['connection_id'], $onAir, true)), 'connection_id');
+        $snapshot['connections'] = array_values(array_filter($snapshot['connections'], fn (array $row): bool => ! in_array($row['id'], $onAir, true)));
+        $snapshot['core_ends'] = array_values(array_filter($snapshot['core_ends'], fn (array $row): bool => ! in_array($row['connection_id'], $onAir, true)));
         foreach (['waypoints', 'core_ends'] as $key) {
             $snapshot[$key] = array_values(array_filter($snapshot[$key], fn (array $row): bool => ! in_array($row['cable_id'], $removedCables, true)));
         }
 
         $snapshot['photos'] = array_values(array_filter($snapshot['photos'], fn (array $photo): bool => ! in_array($photo['place_id'], $hidden, true) && ! in_array($photo['cable_id'], $removedCables, true)));
 
-        return $snapshot + ['customers_on' => null, 'stops' => null, 'busy' => $busy, 'taken_flats' => array_values($flats)];
+        return $snapshot + ['customers_on' => null, 'stops' => null, 'busy' => array_values(array_unique($busy)), 'taken_flats' => array_values($flats)];
     }
 }

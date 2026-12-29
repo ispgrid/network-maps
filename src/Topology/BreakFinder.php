@@ -45,12 +45,13 @@ final class BreakFinder
             return new BreakResult([$walk['spot']], $metres, 0.0, null, null, $near, $wide);
         }
         if ($walk['splitter'] === null) {
-            return new BreakResult([], $walk['end'], $metres - $walk['end'], $walk['place'], null, $near, $wide);
+            return new BreakResult([], $walk['end'], $metres - $walk['end'], $walk['place'], null, $near, $wide, $walk['hidden']);
         }
         $spots = [];
-        $total = $this->branches($graph, $walk, $metres, $wide, $spots);
+        $hidden = false;
+        $total = $this->branches($graph, $walk, $metres, $wide, $spots, $hidden);
 
-        return new BreakResult($spots, $spots ? $metres : $total, $spots ? 0.0 : $metres - $total, $walk['place'], $walk['splitter'], $near, $wide);
+        return new BreakResult($spots, $spots ? $metres : $total, $spots ? 0.0 : $metres - $total, $walk['place'], $walk['splitter'], $near, $wide, $hidden);
     }
 
     /**
@@ -58,9 +59,10 @@ final class BreakFinder
      *
      * @param  array<string, mixed>  $walk
      * @param  list<array<string, mixed>>  $spots
+     * @param  bool  $hidden  becomes true when a port holds a drop that this person may not see
      * @return float how far the longest of them goes
      */
-    private function branches(Graph $graph, array $walk, float $metres, int $wide, array &$spots): float
+    private function branches(Graph $graph, array $walk, float $metres, int $wide, array &$spots, bool &$hidden): float
     {
         $longest = $walk['end'];
         if (isset($walk['seen']["s{$walk['splitter']}"])) {
@@ -70,6 +72,7 @@ final class BreakFinder
         for ($port = 1; $port <= (int) $graph->splitter($walk['splitter'])['ratio']; $port++) {
             $name = "s{$walk['splitter']}.$port";
             $others = $graph->joined($walk['place'], $name);
+            $hidden = $hidden || $graph->isBusy($walk['place'], $name);
             if (count($others) !== 1) {
                 continue;
             }
@@ -77,14 +80,15 @@ final class BreakFinder
             if ($to->type === Socket::CORE) {
                 $branch = $this->walk($graph, $walk['place'], $to, $metres, $wide, $walk, $name);
             } elseif ($to->type === Socket::SPLITTER && $to->number === null) {
-                $branch = ['splitter' => $to->id, 'spot' => null] + $walk;
+                $branch = ['splitter' => $to->id, 'spot' => null, 'hidden' => false] + $walk;
             } else {
                 continue;
             }
             if ($branch['spot']) {
                 $spots[] = $branch['spot'];
             }
-            $longest = max($longest, $branch['spot'] || $branch['splitter'] === null ? $branch['end'] : $this->branches($graph, $branch, $metres, $wide, $spots));
+            $hidden = $hidden || $branch['hidden'];
+            $longest = max($longest, $branch['spot'] || $branch['splitter'] === null ? $branch['end'] : $this->branches($graph, $branch, $metres, $wide, $spots, $hidden));
         }
 
         return $longest;
@@ -94,11 +98,11 @@ final class BreakFinder
      * Follows one core until the reading and the stretch after it are used up, a splitter opens, or the record ends.
      *
      * @param  array<string, mixed>|null  $before  the way up to here
-     * @return array{points: list<array<string, mixed>>, end: float, place: int, splitter: ?int, seen: array<string, true>, cables: int, spot: ?array<string, mixed>}
+     * @return array{points: list<array<string, mixed>>, end: float, place: int, splitter: ?int, seen: array<string, true>, cables: int, spot: ?array<string, mixed>, hidden: bool}
      */
     private function walk(Graph $graph, int $placeId, Socket $core, float $metres, int $wide, ?array $before = null, ?string $port = null): array
     {
-        $walk = ['splitter' => null, 'spot' => null] + ($before ?? ['points' => [], 'end' => 0.0, 'seen' => [], 'cables' => 0]);
+        $walk = ['splitter' => null, 'spot' => null, 'hidden' => false] + ($before ?? ['points' => [], 'end' => 0.0, 'seen' => [], 'cables' => 0]);
         $walk['place'] = $placeId;
         $spot = null;
         while ($core) {
@@ -122,7 +126,8 @@ final class BreakFinder
             if ($walk['end'] >= $metres + $wide) {
                 break;
             }
-            [$core, $walk['splitter']] = $this->through($graph, $walk['place'], $core);
+            [$core, $walk['splitter'], $busy] = $this->through($graph, $walk['place'], $core);
+            $walk['hidden'] = $busy && ! $spot;
         }
         if ($spot) {
             $walk['spot'] = $spot + ['line' => $this->slice($walk['points'], 0, $metres), 'stretch' => $this->slice($walk['points'], $metres - $wide, $metres + $wide)];
@@ -132,9 +137,10 @@ final class BreakFinder
     }
 
     /**
-     * What a core goes on in, through the joints of a place: another core, or the splitter that it feeds.
+     * What a core goes on in, through the joints of a place: another core, or the splitter that it feeds. Or whether it
+     * goes on in something that this person may not see.
      *
-     * @return array{0: ?Socket, 1: ?int}
+     * @return array{0: ?Socket, 1: ?int, 2: bool}
      */
     private function through(Graph $graph, int $placeId, Socket $here): array
     {
@@ -142,21 +148,21 @@ final class BreakFinder
         for ($i = 0; $i < 20; $i++) {
             $others = array_values(array_filter($graph->joined($placeId, (string) $here), fn (string $other): bool => $other !== $before));
             if (count($others) !== 1) {
-                return [null, null];
+                return [null, null, $graph->isBusy($placeId, (string) $here)];
             }
             $to = Socket::parse($others[0]);
             if ($to->type === Socket::CORE) {
-                return [$to, null];
+                return [$to, null, false];
             }
             if ($to->type === Socket::SPLITTER && $to->number === null) {
-                return [null, $to->id];
+                return [null, $to->id, false];
             }
             // Out of a splitter towards the POP, or through an LIU port.
             $before = $to->type === Socket::SPLITTER ? null : (string) $here;
             $here = $to->type === Socket::SPLITTER ? new Socket(Socket::SPLITTER, $to->id, 'in', null) : $to;
         }
 
-        return [null, null];
+        return [null, null, false];
     }
 
     /**

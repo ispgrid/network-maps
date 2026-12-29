@@ -113,3 +113,15 @@ it('gives counts only to staff who may see customers', function () {
     expect($seen['busy'])->toBe([])
         ->and($seen['customers_on'])->toMatchArray(['c1.1' => 1, 's3.1' => 1, 's3.in' => 1, 'd1.port.1' => 1, 'd2.pon.1' => 1, 'd2.in.1' => 1, 'd3.port.1' => 1, 'k1' => 1]);
 });
+
+it('does not tell how many hidden customers a sector has', function () {
+    $this->database->table('accounts')->insert(['id' => 21, 'fullname' => 'Demo Tara', 'username' => 'demo.tara']);
+    $home = (int) $this->store->savePlace(['network_id' => 1, 'kind' => 'customer', 'name' => 'Demo Tara', 'latitude' => 0.01, 'longitude' => 0.01, 'account_id' => 21])['id'];
+    $line = (int) $this->store->saveCable(['name' => '', 'kind' => 'radio', 'from_place_id' => 7, 'to_place_id' => $home, 'cores' => 1])['id'];
+    $revision = (int) $this->database->table('network_map_places')->where('id', 7)->value('revision');
+    expect($this->page->connect(7, [['c7.1', 'd6.air'], ["c{$line}.1", 'd6.air']], $revision)['error'])->toBeNull();
+
+    $seen = $this->query->snapshot(false);
+    expect(array_keys($seen['busy'], 'd6.air', true))->toHaveCount(1)->and(array_filter($seen['core_ends'], fn (array $end): bool => $end['socket'] === 'air'))->toBe([])
+        ->and(array_filter($seen['connections'], fn (array $connection): bool => (int) $connection['place_id'] === 7))->toBe([]);
+});

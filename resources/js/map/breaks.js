@@ -77,9 +77,13 @@ function drawFound() {
 
 const metresText = value => `${Math.round(value).toLocaleString('en-US')} m`;
 function foundCard() {
-    const {spots, reading, over, total, splitterId, stoppedAtPlaceId, near, wide} = ui.found, stop = placeOf(stoppedAtPlaceId), one = spots[0], from = `${metresText(reading.metres)} from ${placeOf(reading.place).name}`, title = text => cardTitle('cut', text, from);
+    const {spots, reading, over, total, splitterId, stoppedAtPlaceId, near, wide, hidden} = ui.found, stop = placeOf(stoppedAtPlaceId), one = spots[0], from = `${metresText(reading.metres)} from ${placeOf(reading.place).name}`, title = text => cardTitle('cut', text, from);
     const again = button('Change reading', () => readingDialog(reading)), after = spot => `${metresText(spot.into_metres)} after ${placeOf(spot.from_place_id)?.name ?? 'the last joint'}`;
-    if (!one && splitterId && !canSeeCustomers) return [title('Behind a splitter'), el('div', {class: 'nm-facts'}, el('div', {}, `The break is in one of the drops after the splitter in ${stop.name}.`), el('div', {class: 'nm-quiet'}, 'You may not see the customers on the map. Ask someone who may.')), actions(again)];
+    const ask = el('div', {class: 'nm-quiet'}, 'You may not see the customers on the map. Ask someone who may.');
+    if (!one && hidden) return [title(splitterId ? 'Behind a splitter' : 'In a drop'), el('div', {class: 'nm-facts'}, el('div', {}, splitterId ? `The break is in one of the drops after the splitter in ${stop.name}.` : `The break is in the drop that starts at ${stop.name}.`), ask), actions(again)];
+    // The spots that can be seen are not all there is, so none of them is sure.
+    if (hidden) return [title('Behind a splitter'), el('div', {class: 'nm-facts'}, el('div', {}, `The reading goes past the splitter in ${stop.name}. The break is in a drop that you may not see, or here:`),
+        spots.map(spot => el('div', {class: 'nm-row'}, el('span', {}, Sockets.cableName(graph, cableOf(spot.cable_id)), quiet(` ${after(spot)}`)))), ask), actions(again)];
     if (!one) return [title('The reading does not fit'), el('div', {class: 'nm-facts'}, el('div', {class: 'nm-alert'}, splitterId ? `Every fibre after the splitter in ${stop.name} is shorter than this.` : `On the map this fibre ends at ${stop?.name ?? 'the place you measured from'}, ${metresText(total)} away. The reading is ${metresText(over)} longer.`), el('div', {class: 'nm-quiet'}, 'Check the reading and the core.')), actions(again)];
     const way = el('a', {class: 'nm-btn key', href: `https://www.google.com/maps/dir/?api=1&destination=${Number(one.latitude).toFixed(6)},${Number(one.longitude).toFixed(6)}`, target: '_blank', rel: 'noopener noreferrer'}, 'Directions');
     const look = el('div', {}, `Look within ${near} m first, then up to ${wide} m each way.`);

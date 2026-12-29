@@ -29,7 +29,7 @@ function notesBox(item, saved = null) {
             before = value;
             save.hidden = true;
             saved?.();
-        } else if (noteItem(item) && (noteItem(item).notes ?? '') !== before) {
+        } else if (noteItem(item) && (noteItem(item).notes ?? '') !== old) {
             before = noteItem(item).notes ?? '';
             alert.append(el('p', {}, before ? `The note now says: ${before}` : 'The note is empty now.'));
         }
@@ -38,7 +38,18 @@ function notesBox(item, saved = null) {
     const input = el('input', {type: 'file', accept: 'image/*', multiple: true, change: () => { const files = [...input.files]; input.value = ''; addPhotos(item, files, news, paint); }});
     const adder = el('label', {class: 'add'}, icon('plus'), 'Add photo', input);
     paint();
-    return el('div', {class: 'nm-notes'}, canEdit || before ? text : el('p', {class: 'nm-quiet'}, 'Nothing is written here.'), alert, save, shots, news);
+    const box = el('div', {class: 'nm-notes'}, canEdit || before ? text : el('p', {class: 'nm-quiet'}, 'Nothing is written here.'), alert, save, shots, news);
+    /** After fresh data: shows what is stored now, or says it when something else was typed. */
+    box.follow = () => {
+        const now = noteItem(item).notes ?? '', typed = text.value.trim();
+        paint();
+        if (now === before) return;
+        if (typed === before) text.value = now;
+        else if (typed !== now) { alert.textContent = `Someone changed this note. ${now ? `The note now says: ${now}` : 'The note is empty now.'}`; alert.hidden = false; }
+        before = now;
+        save.hidden = text.value.trim() === now;
+    };
+    return box;
 }
 
 /** Sends the photos one after another. One that is refused says why, and the others go on. */

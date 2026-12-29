@@ -281,3 +281,29 @@ it('finds a break for view-only staff and names no hidden customer', function ()
     expect($page->findBreak($this->pop, $this->feeder, 1, 1060)['result']['spots'])->toHaveCount(3)
         ->and($page->findBreak($this->pop, $this->feeder, 1, 0)['error'])->toBe('Enter the distance in metres.');
 });
+
+it('says when the break can be in a drop that this person may not see', function () {
+    ($this->split)();
+    // A cable to another closure on the last port, which everyone may see.
+    $far = ($this->place)('closure', 'JC-3', 1300);
+    $open = ($this->cable)($this->box, $far);
+    ($this->join)($this->box, "c$open.1", "s{$this->one}.4");
+    $connection = $this->database->getConnection();
+    $find = fn (bool $customers, float $metres): BreakResult => (new BreakFinder)->find(Graph::from((new MapQuery($this->store, $connection, new TraceService($this->store)))->snapshot($customers)), $this->pop, $this->feeder, 1, $metres);
+
+    expect($find(true, 1080)->hidden)->toBeFalse()->and($find(true, 1080)->spots)->toHaveCount(4)
+        ->and($find(false, 1080)->hidden)->toBeTrue()->and($find(false, 1080)->spots)->toHaveCount(1)
+        // Before the splitter there is nothing to doubt.
+        ->and($find(false, 700)->hidden)->toBeFalse()->and($find(false, 700)->spots)->toHaveCount(1);
+});
+
+it('says so too when a hidden drop is joined straight to the core', function () {
+    $this->database->table('accounts')->insert(['id' => 9, 'fullname' => 'Demo 9', 'username' => 'demo.9']);
+    $home = ($this->place)('customer', 'Demo 9', 1100, ['account_id' => 9]);
+    $drop = ($this->cable)($this->box, $home, ['kind' => 'drop', 'cores' => 1]);
+    ($this->join)($this->box, "c{$this->last}.2", "c$drop.1");
+    $connection = $this->database->getConnection();
+    $result = (new BreakFinder)->find(Graph::from((new MapQuery($this->store, $connection, new TraceService($this->store)))->snapshot(false)), $this->pop, $this->feeder, 1, 1080);
+
+    expect($result->hidden)->toBeTrue()->and($result->spots)->toBe([])->and($result->stoppedAtPlaceId)->toBe($this->box);
+});

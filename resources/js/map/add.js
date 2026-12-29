@@ -264,7 +264,7 @@ function passingCables(place) {
         return Math.hypot(x - along * dx, y - along * dy) <= 3;
     };
     return graph.cables.filter(cable => {
-        if (cable.kind === 'drop' || [cable.from_place_id, cable.to_place_id].some(id => Number(id) === Number(place.id))) return false;
+        if (cable.kind === 'drop' || isRadio(cable) || [cable.from_place_id, cable.to_place_id].some(id => Number(id) === Number(place.id))) return false;
         if (place.mounted_on_id) return graph.waypoints.some(item => Number(item.cable_id) === Number(cable.id) && Number(item.pole_id) === Number(place.mounted_on_id));
         const points = cablePoints(cable);
         return points.slice(1).some((next, index) => nearBy(point(place), points[index], next));

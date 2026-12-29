@@ -29,6 +29,9 @@ final class Graph
     /** @var array<int, ?float> */
     private array $lengths = [];
 
+    /** @var array<string, true> */
+    private array $busy = [];
+
     /** @param array<string, list<array<string, mixed>>> $snapshot */
     public static function from(array $snapshot): self
     {
@@ -58,6 +61,7 @@ final class Graph
             $graph->joined[$place][(string) $a][] = (string) $b;
             $graph->joined[$place][(string) $b][] = (string) $a;
         }
+        $graph->busy = array_fill_keys($snapshot['busy'] ?? [], true);
 
         return $graph;
     }
@@ -96,6 +100,12 @@ final class Graph
     public function cablesAt(int $placeId): array
     {
         return $this->cablesAt[$placeId] ?? [];
+    }
+
+    /** Whether something is joined here that this person may not see. */
+    public function isBusy(int $placeId, string $socket): bool
+    {
+        return isset($this->busy[$socket[0] === Socket::CORE ? "$socket@$placeId" : $socket]);
     }
 
     /** @return list<string> what a socket is joined to in this place */

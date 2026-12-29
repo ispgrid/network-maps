@@ -42,9 +42,15 @@ function moveDialog(place) {
     formDialog(`Move ${place.name}`, [network.box, el('p', {class: 'nm-quiet'}, mountedOn(place).length || place.kind === 'building' ? `What is ${place.kind === 'pole' ? 'mounted on' : 'in'} it moves too. Cables stay connected.` : 'Its cables stay connected.')], 'Move',
         alert => { const before = Number(place.network_id), id = Number(place.id); return change(() => `${place.name} moved to ${networkName(Number(placeOf(id).network_id))}`, () => send('movePlace', id, Number(network.input.value), Number(place.revision)), () => send('movePlace', id, before, Number(placeOf(id).revision)), {alert}); });
 }
+/** Customers whose path goes through a closure or splitter box. Each comes in over one fibre and leaves over another. */
+function customersThrough(place) {
+    if (!canSeeCustomers || !['closure', 'splitter'].includes(place.kind)) return 0;
+    return Math.round(Sockets.ending(graph, place.id).reduce((sum, cable) => sum + (Sockets.customersOn(graph, `k${cable.id}`) ?? 0), 0) / 2);
+}
 function deletePlaceDialog(place) {
+    const lost = customersThrough(place);
     const ends = Sockets.ending(graph, place.id).length, inside = graph.connections.filter(item => Number(item.place_id) === Number(place.id)).length, devices = graph.devices.filter(item => Number(item.place_id) === Number(place.id)).length;
-    formDialog(`Delete ${place.name}?`, [el('p', {class: 'nm-quiet'}, [ends && ['closure', 'splitter'].includes(place.kind) ? `${plural(ends, 'fibre')} will stay on the map with a loose end.` : '', inside || devices ? 'Everything that is written down inside it goes too.' : '', place.notes || photosOf({place: place.id}).length ? 'Its note and photos go too.' : '', 'This cannot be undone.'].filter(Boolean).join(' '))], 'Delete',
+    formDialog(`Delete ${place.name}?`, [lost > 0 && el('p', {class: 'nm-alert bad'}, `${plural(lost, 'customer')} will lose the path to the POP.`), el('p', {class: 'nm-quiet'}, [ends && ['closure', 'splitter'].includes(place.kind) ? `${plural(ends, 'fibre')} will stay on the map with a loose end.` : '', inside || devices ? 'Everything that is written down inside it goes too.' : '', place.notes || photosOf({place: place.id}).length ? 'Its note and photos go too.' : '', 'This cannot be undone.'].filter(Boolean).join(' '))], 'Delete',
         alert => change(`${place.name} deleted`, () => send('deletePlace', Number(place.id), Number(place.revision)), null, {alert}), {danger: true});
 }
 
@@ -115,7 +121,7 @@ function deviceDialog(placeId, device = null) {
     const revision = () => Number(placeOf(placeId).revision);
     formDialog(device ? `Edit ${device.name}` : 'Add equipment', [tiles, name.box, sizes, rack.box], device ? 'Save' : 'Add', alert => {
         const input = {kind: state.kind, name: name.input.value, rack: rack.input.value, ports: Number(state.ports.value), inputs: Number(state.inputs?.value ?? 0)};
-        return device ? change(`${input.name} saved`, () => send('saveDevice', placeId, input, Number(device.id), revision()), () => send('saveDevice', placeId, deviceValues(device), Number(device.id), revision()), {alert})
+        return device ? change(`${input.name} saved`, () => send('saveDevice', placeId, input, Number(device.id), revision()), () => putBack(placeId, device, Number(device.id)), {alert})
             : change(`${input.name} added`, () => send('saveDevice', placeId, input, null, revision()), saved => send('removeDevice', placeId, Number(saved.id), revision()), {alert});
     });
     if (free) dialogBox.append(button([icon('bin'), `Remove ${device.name}`], async () => { if (await removeDevice(placeId, device)) closeDialog(); }, 'red wide'));
@@ -123,11 +129,16 @@ function deviceDialog(placeId, device = null) {
 /** What was written down about equipment, to put it back. */
 const deviceValues = device => ({kind: device.kind, name: device.name, rack: device.rack ?? '', ports: Number(device.ports), inputs: Number(device.inputs ?? 0), ...(device.kind === 'sector' ? Sockets.sectorOf(device) : {})});
 function removeDevice(placeId, device) {
-    const revision = () => Number(placeOf(placeId).revision);
-    return change(`${device.name} removed`, () => send('removeDevice', placeId, Number(device.id), revision()), async () => {
-        const saved = await send('saveDevice', placeId, deviceValues(device), null, revision());
-        for (let input = 1; device.kind === 'olt' && input <= Number(device.inputs ?? 0); input++) if (Sockets.vlans(device, input)) { await reload(); await send('saveVlans', placeId, Number(saved.id), input, Sockets.vlans(device, input), revision()); }
-    });
+    return change(`${device.name} removed`, () => send('removeDevice', placeId, Number(device.id), Number(placeOf(placeId).revision)), () => putBack(placeId, device));
+}
+/** Equipment as it was, with the VLANs on its inputs. Without an id it was removed, and is added again. */
+async function putBack(placeId, device, id = null) {
+    const revision = () => Number(placeOf(placeId).revision), stored = await send('saveDevice', placeId, deviceValues(device), id, revision());
+    for (let input = 1; device.kind === 'olt' && input <= Number(device.inputs ?? 0); input++) {
+        if (Sockets.vlans(device, input) === Sockets.vlans(stored, input)) continue;
+        await reload();
+        await send('saveVlans', placeId, Number(stored.id), input, Sockets.vlans(device, input), revision());
+    }
 }
 function vlanDialog(placeId, socket) {
     const {id, number} = Sockets.parse(socket), before = Sockets.vlans(byId(graph.devices, id), number), list = field('VLAN numbers', before, {placeholder: '100, 200', inputmode: 'text'});

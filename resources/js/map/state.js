@@ -103,10 +103,10 @@ function refill(box, ...content) {
 }
 
 let toastTimer = null;
-function toast(text, {undo = null, bad = false} = {}) {
+function toast(text, {undo = null, word = 'Undo', bad = false} = {}) {
     clearTimeout(toastTimer);
     toastBox.className = `nm-toast${bad ? ' bad' : ''}`;
-    toastBox.replaceChildren(el('span', {}, text), ...(undo ? [el('button', {type: 'button', click: undo}, 'Undo')] : []), ...(bad ? [round('x', 'Close this message', hideToast)] : []));
+    toastBox.replaceChildren(el('span', {}, text), ...(undo ? [el('button', {type: 'button', click: undo}, word)] : []), ...(bad ? [round('x', 'Close this message', hideToast)] : []));
     toastBox.hidden = false;
     // A message about something that went wrong stays until it is closed or the next change.
     if (!bad) toastTimer = setTimeout(hideToast, undo ? 10000 : 6000);
@@ -116,19 +116,34 @@ function hideToast() { clearTimeout(toastTimer); toastBox.hidden = true; }
 const send = async (method, ...values) => {
     const answer = await $wire[method](...values);
     if (answer?.error) throw Object.assign(new Error(answer.error), {refused: true, stale: answer.stale});
+    saved = true;
     return answer?.result;
 };
 async function reload() {
-    graph = await $wire.snapshot();
+    try {
+        graph = await $wire.snapshot();
+    } catch (error) {
+        throw Object.assign(new Error('The map could not be refreshed.', {cause: error}), {late: true});
+    }
     indexGraph();
     keepWhatExists();
 }
 
-let working = false;
+let working = false, saved = false;
+/** The change is stored and only the new map did not arrive. Saving once more would store it twice, so the form goes. */
+function savedWithoutMap() {
+    ui.sel = null;
+    ui.ask = false;
+    clearMode();
+    draw();
+    toast('Saved, but the map could not be refreshed. Check the signal.', {bad: true, word: 'Refresh', undo: () => attempt(async () => { await reload(); draw(); toast('The map is up to date'); })});
+    return true;
+}
 /** Runs one thing at a time. When it fails, the reason is shown and nothing that was typed or chosen is lost. */
 async function attempt(work, alert = null) {
     if (working) return false;
     working = true;
+    saved = false;
     const slow = setTimeout(() => root.classList.add('nm-busy'), 300);
     if (alert) alert.hidden = true;
     else hideToast();
@@ -136,6 +151,7 @@ async function attempt(work, alert = null) {
         await work();
         return true;
     } catch (error) {
+        if (error.late && saved) return savedWithoutMap();
         let text = 'This did not work. Check your connection and your permissions, then try again.';
         if (error.refused) text = error.plain ? error.message : error.stale ? 'Not saved. Someone else changed this just now. The map shows the latest, so look again and repeat.' : `Not saved. ${error.message}`;
         else console.error(error);

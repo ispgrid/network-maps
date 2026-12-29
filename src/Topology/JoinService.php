@@ -190,8 +190,11 @@ final class JoinService
             $this->refuseTaken($placeId, $a, $b);
             $this->onSplitter($placeId, $b, $this->end($a));
             if ($b->number !== null) {
-                $this->database->table('network_map_cables')->where('id', $a->id)->where('kind', 'drop')->where('customer_core', '!=', $a->number)
-                    ->update(['customer_core' => $a->number, 'revision' => $this->database->raw('revision + 1')]);
+                // The customer moves to this core, unless the one they use is joined here too.
+                $drop = $this->database->table('network_map_cables')->where('id', $a->id)->where('kind', 'drop')->where('customer_core', '!=', $a->number)->first();
+                if ($drop && ! $this->taken($placeId, new Socket(Socket::CORE, $a->id, 'core', (int) $drop->customer_core))) {
+                    $this->database->table('network_map_cables')->where('id', $a->id)->update(['customer_core' => $a->number, 'revision' => $this->database->raw('revision + 1')]);
+                }
             }
 
             return;
