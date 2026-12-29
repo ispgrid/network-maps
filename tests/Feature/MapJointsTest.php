@@ -89,6 +89,21 @@ it('marks a hidden customer\'s port as busy without naming anyone', function () 
         ->and(json_encode($seen))->not->toContain('Asha')->not->toContain('"account_id":1')->not->toContain('"cable_id":4');
 });
 
+it('says at which end a core is busy', function () {
+    $this->page->disconnect(3, [['c4.1', 's3.1']], 2);
+    $this->page->join(3, [['c4.1', 'c3.2']], 3);
+
+    expect($this->query->snapshot(false)['busy'])->toBe(['c3.2@3']);
+});
+
+it('says where the record of a customer stops', function () {
+    expect($this->query->snapshot(true)['stops'])->toBe([]);
+    $this->page->disconnect(2, [['c1.1', 'c3.1']], 2);
+
+    expect($this->query->snapshot(true)['stops'])->toBe([4 => ['at' => 2, 'reason' => 'Core 1 of Dist A is not joined to anything here.']])
+        ->and($this->query->snapshot(false)['stops'])->toBeNull();
+});
+
 it('gives counts only to staff who may see customers', function () {
     $seen = $this->query->snapshot(true);
 

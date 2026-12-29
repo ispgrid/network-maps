@@ -13,8 +13,10 @@ final class MapQuery
     ) {}
 
     /**
-     * The map as this person may see it. "customers_on" says how many customers depend on each socket and cable, and is
-     * null for staff who may not see customers. For them "busy" lists the sockets that a customer uses, without who.
+     * The map as this person may see it. "customers_on" says how many customers depend on each socket and cable, and
+     * "stops" where the record of a customer without a complete path ends. Both are null for staff who may not see
+     * customers. For them "busy" lists the sockets that a customer uses, without who;
+     * a core has two ends, so its place is written with it, such as "c3.2@7".
      *
      * @return array<string, mixed>
      */
@@ -35,7 +37,9 @@ final class MapQuery
             }
             unset($place);
 
-            return $snapshot + ['customers_on' => (new LoadService($this->trace))->counts(Graph::from($snapshot)), 'busy' => []];
+            ['counts' => $counts, 'stops' => $stops] = (new LoadService($this->trace))->read(Graph::from($snapshot));
+
+            return $snapshot + ['customers_on' => $counts, 'stops' => $stops, 'busy' => []];
         }
 
         $hidden = array_column(array_filter($snapshot['places'], fn (array $place): bool => $place['kind'] === 'customer'), 'id');
@@ -43,10 +47,10 @@ final class MapQuery
         $removedCables = array_column(array_filter($snapshot['cables'], fn (array $cable): bool => in_array($cable['from_place_id'], $hidden, true) || in_array($cable['to_place_id'], $hidden, true)), 'id');
         $snapshot['cables'] = array_values(array_filter($snapshot['cables'], fn (array $cable): bool => ! in_array($cable['id'], $removedCables, true)));
         $busy = [];
-        foreach (Socket::joints($snapshot['connections'], $snapshot['core_ends']) as ['a' => $a, 'b' => $b]) {
+        foreach (Socket::joints($snapshot['connections'], $snapshot['core_ends']) as ['a' => $a, 'b' => $b, 'place' => $place]) {
             foreach ([[$a, $b], [$b, $a]] as [$one, $other]) {
                 if ($one->type === Socket::CORE && in_array($one->id, $removedCables, true)) {
-                    $busy[] = (string) $other;
+                    $busy[] = $other->type === Socket::CORE ? "{$other}@{$place}" : (string) $other;
                 }
             }
         }
@@ -54,6 +58,6 @@ final class MapQuery
             $snapshot[$key] = array_values(array_filter($snapshot[$key], fn (array $row): bool => ! in_array($row['cable_id'], $removedCables, true)));
         }
 
-        return $snapshot + ['customers_on' => null, 'busy' => $busy];
+        return $snapshot + ['customers_on' => null, 'stops' => null, 'busy' => $busy];
     }
 }

@@ -10,13 +10,23 @@ final class LoadService
     /** @return array<string, int> such as ['c12.3' => 4, 'd5.pon.1' => 4, 'k12' => 6], where k12 is the whole cable */
     public function counts(Graph $graph): array
     {
+        return $this->read($graph)['counts'];
+    }
+
+    /** @return array{counts: array<string, int>, stops: array<int, array{at: int, reason: ?string}>} the counts, and where the record of each customer without a complete path stops */
+    public function read(Graph $graph): array
+    {
         $counts = [];
+        $stops = [];
         $olts = [];
         foreach ($graph->places() as $id => $place) {
             if ($place['kind'] !== 'customer') {
                 continue;
             }
             $trace = $this->trace->trace($id, [], $graph);
+            if ($trace->status !== 'complete') {
+                $stops[$id] = ['at' => $trace->lastPlaceId, 'reason' => $trace->reason];
+            }
             $passed = [];
             foreach ($trace->hops as $hop) {
                 $passed["c{$hop['cable_id']}.{$hop['core']}"] = true;
@@ -47,6 +57,6 @@ final class LoadService
             }
         }
 
-        return $counts;
+        return ['counts' => $counts, 'stops' => $stops];
     }
 }
