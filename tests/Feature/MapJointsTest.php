@@ -47,11 +47,11 @@ beforeEach(function () {
 });
 
 it('joins and takes apart from the page, and returns the reason when a joint is refused', function () {
-    expect($this->page->join(2, [['c1.2', 'c3.2']], 2))->toBe(['result' => null, 'error' => null, 'stale' => false])
-        ->and($this->page->join(2, [['c1.2', 'c3.4']], 3)['error'])->toBe('That port or core is already connected.')
-        ->and($this->page->join(2, [['c1.5', 'c3.5']], 2))->toBe(['result' => null, 'error' => 'Someone else changed this. Look again and repeat.', 'stale' => true])
-        ->and($this->page->join(2, [['nonsense', 7]], 3)['error'])->toBe('Choose something to join.')
-        ->and($this->page->join(2, ['c1.5'], 3)['error'])->toBe('Choose something to join.')
+    expect($this->page->connect(2, [['c1.2', 'c3.2']], 2))->toBe(['result' => null, 'error' => null, 'stale' => false])
+        ->and($this->page->connect(2, [['c1.2', 'c3.4']], 3)['error'])->toBe('That port or core is already connected.')
+        ->and($this->page->connect(2, [['c1.5', 'c3.5']], 2))->toBe(['result' => null, 'error' => 'Someone else changed this. Look again and repeat.', 'stale' => true])
+        ->and($this->page->connect(2, [['nonsense', 7]], 3)['error'])->toBe('Choose something to join.')
+        ->and($this->page->connect(2, ['c1.5'], 3)['error'])->toBe('Choose something to join.')
         ->and($this->page->disconnect(2, [['c3.2', 'c1.2']], 3)['error'])->toBeNull()
         ->and($this->page->matchCores(2, 1, 3, 4)['result']['added'])->toBe(5)
         ->and($this->page->swapPorts(3, 's3.1', 's3.4', 2)['error'])->toBeNull();
@@ -75,10 +75,10 @@ it('needs customer permission to touch a socket that holds a customer drop', fun
     expect(fn () => $this->page->disconnect(3, [['c4.1', 's3.1']], 2))->toThrow(AuthorizationException::class)
         ->and(fn () => $this->page->disconnect(3, [['s3.1', 's3.1']], 2))->toThrow(AuthorizationException::class)
         ->and(fn () => $this->page->swapPorts(3, 's3.1', 's3.2', 2))->toThrow(AuthorizationException::class)
-        ->and(fn () => $this->page->join(3, [['c4.1', 'c3.2']], 2))->toThrow(AuthorizationException::class)
+        ->and(fn () => $this->page->connect(3, [['c4.1', 'c3.2']], 2))->toThrow(AuthorizationException::class)
         ->and(fn () => $this->page->matchCores(3, 3, 4, 2))->toThrow(AuthorizationException::class);
     expect(mapJoints($this->database))->toBe($before)
-        ->and($this->page->join(3, [['c3.2', 's3.2']], 2)['error'])->toBeNull();
+        ->and($this->page->connect(3, [['c3.2', 's3.2']], 2)['error'])->toBeNull();
 });
 
 it('marks a hidden customer\'s port as busy without naming anyone', function () {
@@ -91,7 +91,7 @@ it('marks a hidden customer\'s port as busy without naming anyone', function () 
 
 it('says at which end a core is busy', function () {
     $this->page->disconnect(3, [['c4.1', 's3.1']], 2);
-    $this->page->join(3, [['c4.1', 'c3.2']], 3);
+    $this->page->connect(3, [['c4.1', 'c3.2']], 3);
 
     expect($this->query->snapshot(false)['busy'])->toBe(['c3.2@3']);
 });

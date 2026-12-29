@@ -56,7 +56,7 @@ final class TraceService
             do {
                 $others = array_values(array_filter($graph->joined($at, (string) $here), fn (string $other): bool => $other !== $before));
                 if (count($others) !== 1) {
-                    return $result('incomplete', $others ? __('The record of this place has two joints on one port.') : $this->missing($graph, $here));
+                    return $result('incomplete', $others ? __('The record of this place has two joints on one port.') : $this->missing($graph, $here, $graph->place($at)));
                 }
                 $to = Socket::parse($others[0]);
                 if ($graph->place($at)['kind'] === 'closure' || ($here->type === Socket::CORE && $to->type === Socket::CORE)) {
@@ -92,8 +92,14 @@ final class TraceService
         }
     }
 
-    private function missing(Graph $graph, Socket $socket): string
+    /** @param array<string, mixed> $place */
+    private function missing(Graph $graph, Socket $socket, array $place): string
     {
+        if ($socket->type === Socket::CORE && $graph->cable($socket->id)['kind'] === 'drop') {
+            return $place['kind'] === 'splitter' ? __('The fibre reaches :name, but it is not on a port.', ['name' => $place['name']])
+                : __('The fibre reaches :name, but it is not joined to anything there.', ['name' => $place['name']]);
+        }
+
         return match ($socket->type) {
             Socket::CORE => __('Core :core of :cable is not joined to anything here.', ['core' => $socket->number, 'cable' => $graph->cableName($socket->id)]),
             Socket::SPLITTER => __('Nothing is joined to the input of the 1::ratio splitter.', ['ratio' => $graph->splitter($socket->id)['ratio'] ?? '?']),

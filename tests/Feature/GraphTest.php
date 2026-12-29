@@ -45,7 +45,7 @@ it('says what is missing', function (Closure $change, int $place, string $reason
     'nothing at the POP' => [fn () => ($this->off)(1, 'c1.1', 'd1.port.1'), 1, 'Core 1 of Feeder A is not joined to anything here.'],
     'no splice' => [fn () => ($this->off)(2, 'c1.1', 'c3.1'), 2, 'Core 1 of Dist A is not joined to anything here.'],
     'no splitter input' => [fn () => ($this->off)(3, 'c3.1', 's3.in'), 3, 'Nothing is joined to the input of the 1:8 splitter.'],
-    'no port, and a cable without a name' => [fn () => ($this->off)(3, 'c4.1', 's3.1'), 3, 'Core 1 of FDB-01 to Demo Asha is not joined to anything here.'],
+    'no port, and a cable without a name' => [fn () => ($this->off)(3, 'c4.1', 's3.1'), 3, 'The fibre reaches FDB-01, but it is not on a port.'],
     'the wrong side of a splitter' => [function () {
         ($this->off)(2, 'c1.1', 'c3.1');
         ($this->join)(2, 'c3.1', 's1.in');

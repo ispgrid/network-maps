@@ -68,7 +68,7 @@ it('checks edit permission before accepting map changes', function () {
     expect(fn () => $component->deletePlace(1, 1))->toThrow(AuthorizationException::class);
     expect(fn () => $component->deleteCable(1, 1))->toThrow(AuthorizationException::class);
     expect(fn () => $component->matchCores(1, 2, 3, 1))->toThrow(AuthorizationException::class);
-    expect(fn () => $component->join(1, [['c1.1', 'c2.1']], 1))->toThrow(AuthorizationException::class);
+    expect(fn () => $component->connect(1, [['c1.1', 'c2.1']], 1))->toThrow(AuthorizationException::class);
     expect(fn () => $component->addSplitter(1, 8, 1))->toThrow(AuthorizationException::class);
     expect(fn () => $component->disconnect(1, [['c1.1', 'c2.1']], 1))->toThrow(AuthorizationException::class);
     expect(fn () => $component->removeSplitter(1, 1, 1))->toThrow(AuthorizationException::class);
@@ -125,4 +125,30 @@ it('does not reveal trace or simulation results without customer permission', fu
     expect(fn () => $component->traceCustomer(1))->toThrow(AuthorizationException::class);
     expect(fn () => $component->simulateCuts([1]))->toThrow(AuthorizationException::class);
     expect(fn () => $component->findCustomers('demo'))->toThrow(AuthorizationException::class);
+});
+
+it('puts every map script into the page in order', function () {
+    $folder = dirname(__DIR__, 2).'/resources/js/';
+    $script = MapPage::script();
+    $last = -1;
+    foreach (MapPage::SCRIPTS as $file) {
+        $source = trim((string) file_get_contents($folder.$file));
+        expect($source)->not->toBeEmpty()->and(substr_count($script, $source))->toBe(1);
+        expect(strpos($script, $source))->toBeGreaterThan($last);
+        $last = strpos($script, $source);
+    }
+    $found = array_map(fn (string $path): string => str_replace([$folder, '\\'], ['', '/'], $path), [...glob($folder.'*.js'), ...glob($folder.'map/*.js')]);
+
+    expect(MapPage::SCRIPTS)->toEqualCanonicalizing($found)
+        ->and(stripos($script, '</script'))->toBeFalse();
+});
+
+it('gives no action a name that the browser keeps for lists', function () {
+    // The page has no public properties, so the browser sees an empty list, and "$wire.join" would be the list's own join.
+    $taken = ['at', 'concat', 'copyWithin', 'entries', 'every', 'fill', 'filter', 'find', 'findIndex', 'flat', 'flatMap', 'forEach', 'includes', 'indexOf',
+        'join', 'keys', 'lastIndexOf', 'length', 'map', 'pop', 'push', 'reduce', 'reverse', 'shift', 'slice', 'some', 'sort', 'splice', 'unshift', 'values', 'with'];
+
+    $own = array_filter((new ReflectionClass(MapPage::class))->getMethods(ReflectionMethod::IS_PUBLIC), fn (ReflectionMethod $method): bool => $method->class === MapPage::class);
+
+    expect(array_values(array_intersect($taken, array_column($own, 'name'))))->toBe([]);
 });

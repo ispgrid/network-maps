@@ -29,6 +29,12 @@ final class MapPage extends Component
 {
     use AuthorizesEveryRequest;
 
+    /** The scripts of the page, in the order they are put into it. The first two are plain rules that are tested on their own. */
+    public const SCRIPTS = [
+        'networks.js', 'sockets.js', 'map/state.js', 'map/draw.js', 'map/picker.js', 'map/card.js', 'map/trace.js',
+        'map/add.js', 'map/dialogs.js', 'map/page.js', 'map/start.js',
+    ];
+
     public function mount(): void
     {
         $this->authorizeAccess();
@@ -158,7 +164,7 @@ final class MapPage extends Component
      * @param  list<array{0: string, 1: string}>  $pairs
      * @return array{result: mixed, error: ?string, stale: bool}
      */
-    public function join(int $placeId, array $pairs, int $revision): array
+    public function connect(int $placeId, array $pairs, int $revision): array
     {
         $this->authorize(Abilities::EDIT);
 
@@ -347,8 +353,20 @@ final class MapPage extends Component
         }
     }
 
+    /** The files are joined on the server, so the add-on needs no build step. */
+    public static function script(): string
+    {
+        return implode("\n", array_map(fn (string $file): string => trim((string) file_get_contents(__DIR__.'/../../resources/js/'.$file)), self::SCRIPTS));
+    }
+
     public function render(): View
     {
-        return view('network-maps::map', ['networkRules' => file_get_contents(__DIR__.'/../../resources/js/networks.js')]);
+        $user = auth()->user();
+
+        return view('network-maps::map', ['script' => self::script(), 'canSeeCustomers' => $user->can('view-customers'), 'settings' => [
+            'canEdit' => $user->can(Abilities::EDIT),
+            'canSeeCustomers' => $user->can('view-customers'),
+            'basemap' => ['light' => config('network-maps.basemap_style'), 'dark' => config('network-maps.basemap_style_dark'), 'attribution' => config('network-maps.basemap_attribution')],
+        ]]);
     }
 }
