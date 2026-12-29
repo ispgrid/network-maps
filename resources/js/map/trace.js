@@ -19,6 +19,7 @@ function passed(socket) {
     if (type === 's') return quiet(name === 'in' ? 'The input of a splitter' : `Port ${number} of the 1:${byId(graph.connections, id)?.ratio ?? '?'} splitter`);
     if (type !== 'd') return quiet(Sockets.title(graph, socket));
     const olt = byId(graph.devices, id);
+    if (olt?.kind === 'switch') return el('span', {class: 'nm-end'}, Sockets.title(graph, socket));
     if (name !== 'pon' || !olt) return quiet(Sockets.title(graph, socket));
     const feeds = Array.from({length: Number(olt.inputs ?? 0)}, (_, index) => Sockets.others(graph, olt.place_id, `d${id}.in.${index + 1}`)[0]).filter(Boolean).map(other => Sockets.title(graph, other));
     return [el('span', {class: 'nm-end'}, `${olt.name}, PON ${number}`), feeds.length > 0 && quiet(`Fed by ${listNames(feeds)}`)];
@@ -27,8 +28,8 @@ function passed(socket) {
 function traceCard() {
     const {trace, power, place: id} = ui.trace, place = placeOf(id), {hops} = trace;
     // The next fibre starts at the stop where the last one ended, so its colour hangs from that stop.
-    const paint = hop => ({'--c': hop ? NetworkView.core(hop.core, 1).hex : 'transparent'});
-    const leg = hop => { if (!hop) return null; const cable = cableOf(hop.cable_id); return el('span', {class: 'nm-leg'}, `${NetworkView.core(hop.core, cable?.cores ?? 1).label} in ${cable?.kind === 'drop' && !cable.name ? 'the drop fibre' : cable ? Sockets.cableName(graph, cable) : 'a fibre'}, ${Math.round(hop.length_metres)} m`); };
+    const paint = hop => ({'--c': hop && isRadio(cableOf(hop.cable_id)) ? 'var(--nm-field)' : hop ? NetworkView.core(hop.core, 1).hex : 'transparent'});
+    const leg = hop => { if (!hop) return null; const cable = cableOf(hop.cable_id); if (isRadio(cable)) return el('span', {class: 'nm-leg'}, `By radio, ${Math.round(hop.length_metres)} m`); return el('span', {class: 'nm-leg'}, `${NetworkView.core(hop.core, cable?.cores ?? 1).label} in ${cable?.kind === 'drop' && !cable.name ? 'the drop fibre' : cable ? Sockets.cableName(graph, cable) : 'a fibre'}, ${Math.round(hop.length_metres)} m`); };
     const crossed = [...new Set(hops.flatMap(hop => cableOf(hop.cable_id) ? NetworkView.cableNetworks(graph, cableOf(hop.cable_id)) : []))], stopped = placeOf(trace.lastPlaceId);
     return [cardTitle('customer', place.name, 'Path to the POP', {off: !isActive(place)}),
         el('ol', {class: 'nm-path'}, el('li', {colour: paint(hops[0])}, el('b', {}, place.name), place.flat && quiet(flatName(place)), leg(hops[0])),

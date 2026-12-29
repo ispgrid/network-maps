@@ -373,7 +373,7 @@ final class TopologyStore
                 ->where(fn ($query) => $query->where('from_place_id', $id)->orWhere('to_place_id', $id))->lockForUpdate()->get();
             if ($cables->isNotEmpty()) {
                 if (! in_array($place->kind, ['closure', 'splitter'], true)) {
-                    throw new InvalidArgumentException('Remove or move connected fibres first.');
+                    throw new InvalidArgumentException('Remove its cables and radio links first.');
                 }
                 $now = date('Y-m-d H:i:s');
                 $endId = (int) $this->database->table('network_map_places')->insertGetId([

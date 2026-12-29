@@ -41,7 +41,7 @@ function followAddress() {
     draw();
 }
 
-const TABS = {closure: 'Splices', splitter: 'Ports', pop: 'Connections', building: 'Floors'};
+const TABS = {closure: 'Splices', splitter: 'Ports', pop: 'Connections', building: 'Floors', tower: 'Sectors'};
 function showTab(tab) { ui.tab = tab; ui.sel = null; ui.ask = false; drawPage(); }
 /** The notes stay as they are while the page is drawn again, so typed text is kept. */
 function pageNotes(place) {
@@ -55,6 +55,7 @@ function lookOf(id) {
     const {sel, page} = ui;
     if (!sel) return '';
     if (sel.id === id || sel.move === id || sel.pair?.includes(id)) return 'sel';
+    if (sel.move?.[0] === 'c') return id.endsWith('.air') && !Sockets.others(graph, page, sel.move).includes(id) ? 'can' : '';
     if (sel.move) return Sockets.parse(id).id === Sockets.parse(sel.move).id && id[0] === 's' && !id.endsWith('.in') ? 'can' : '';
     return sel.id && canEdit && Sockets.canJoin(graph, page, sel.id, id) ? 'can' : '';
 }
@@ -69,18 +70,18 @@ function portRow(row) {
 
 function groupBox(group) {
     const place = ui.page, open = ui.open.has(`${place}.${group.key}`), chosen = [ui.sel?.id, ui.sel?.move, ...(ui.sel?.pair ?? [])], {rows, hidden} = Sockets.short(group, open, chosen), least = Sockets.short(group, false, chosen).hidden;
-    const row = item => group.kind === 'splitter' ? portRow(item) : socketButton(item, ['cable', 'wait'].includes(group.kind) ? dot(item.core) : null);
-    const top = item => socketButton({...item, sub: item.sub || (item.state === 'free' && group.kind === 'splitter' ? 'Nothing comes in yet' : '')}, group.kind === 'splitter' ? [numbered('In'), item.core && dot(item.core)] : null, 'top');
+    const row = item => group.kind === 'splitter' ? portRow(item) : socketButton(item, item.core ? dot(item.core) : ['links', 'wait'].includes(group.kind) ? icon('waves') : null);
+    const top = item => socketButton({...item, sub: item.sub || (item.state === 'free' && group.kind === 'splitter' ? 'Nothing comes in yet' : '')}, ['splitter', 'sector'].includes(group.kind) ? [numbered('In'), item.core && dot(item.core)] : null, 'top');
     const more = least > 0 && el('button', {type: 'button', class: 'nm-more-rows', 'data-key': `more-${group.key}`, 'aria-expanded': String(open), click: () => { const key = `${place}.${group.key}`; if (open) ui.open.delete(key); else ui.open.add(key); drawPage(); }}, open ? 'Show fewer' : `Show all ${group.rows.length} ${{cable: 'cores', olt: 'PONs'}[group.kind] ?? 'ports'}`);
-    return el('section', {class: `nm-group ${group.kind}`, 'data-group': group.key}, el('header', {}, el('div', {}, el('h3', {}, group.title), group.note && el('p', {}, group.note)), groupTools(group)), group.top.map(top), el('div', {class: group.kind === 'splitter' ? 'nm-ports' : ''}, rows.map(row), more));
+    return el('section', {class: `nm-group ${group.kind}`, 'data-group': group.key}, el('header', {}, el('div', {}, el('h3', {}, group.title), group.note && el('p', {}, group.note)), groupTools(group)), group.top.map(top), el('div', {class: ['splitter', 'sector'].includes(group.kind) ? 'nm-ports' : ''}, group.kind === 'sector' ? sectorRows(group) : rows.map(row), more));
 }
 function groupTools(group) {
     if (!canEdit) return null;
     const place = ui.page;
     if (group.kind === 'splitter') return group.empty && round('bin', `Remove ${group.title}`, () => change('Splitter removed', () => send('removeSplitter', place, group.item, revisionOf(place)), () => send('addSplitter', place, Number(group.title.match(/1:(\d+)/)[1]), revisionOf(place))), 'red');
-    if (['liu', 'olt', 'switch'].includes(group.kind)) {
+    if (['liu', 'olt', 'switch', 'sector'].includes(group.kind)) {
         const device = byId(graph.devices, group.item);
-        return [round('edit', `Edit ${device.name}`, () => deviceDialog(place, device)), group.empty && !isPhone() && round('bin', `Remove ${device.name}`, () => removeDevice(place, device), 'red')];
+        return [round('edit', `Edit ${device.name}`, () => group.kind === 'sector' ? sectorDialog(place, device) : deviceDialog(place, device)), group.empty && (!isPhone() || group.kind === 'sector') && round('bin', `Remove ${device.name}`, () => removeDevice(place, device), 'red')];
     }
     if (group.kind !== 'cable' || group.column !== 1) return null;
     // The cable that comes in stands at the left. Same numbers can be joined in one go.
@@ -93,12 +94,13 @@ function tapSocket(id) {
     const {sel, page} = ui, used = Sockets.others(graph, page, id), free = Sockets.free(graph, page, id), name = socket => upper(Sockets.title(graph, socket));
     ui.ask = false;
     if (sel?.id === id || sel?.move === id) return choose(null);
+    if (sel?.move?.[0] === 'c') return lookOf(id) === 'can' ? moveCustomer(sel.move, id) : toast('Tap + Customer in another sector.');
     if (sel?.move) return lookOf(id) === 'can' ? movePort(sel.move, id) : toast('Tap a port of the same splitter.');
     if (sel?.id && canEdit) {
         if (Sockets.canJoin(graph, page, sel.id, id)) return joinSockets(sel.id, id);
         if (free) return toast(`${name(sel.id)} cannot be joined to that.`);
     }
-    if (!used.length || free) return choose({id});
+    if (!used.length || free || feedsMore(id)) return choose({id});
     // A port of an LIU has a fibre and a patch cord. Tapping it again shows the other one.
     const shown = used.findIndex(other => samePair(sel?.pair, id, other));
     if (shown === used.length - 1 && shown >= 0) return choose(used.length === 1 ? null : {pair: [id, used[0]]});
@@ -125,19 +127,20 @@ function removeJoint(pair) {
 /** The line at the bottom: what is chosen, and what can be done with it. */
 function pageBar(place, groups) {
     const {sel, page} = ui, box = place.kind === 'splitter', title = id => Sockets.title(graph, id), waiting = groups.some(group => group.kind === 'wait'), cancel = button('Cancel', () => choose(null));
-    const mark = id => id[0] === 'c' ? dot(Sockets.parse(id).number) : null;
+    const mark = id => id[0] !== 'c' ? null : isRadio(cableOf(Sockets.parse(id).id)) ? icon('waves') : dot(Sockets.parse(id).number), own = place.kind === 'tower' && towerBar(place, groups);
+    if (own) return own;
     if (sel?.move) return ['on', el('div', {}, `Tap the port to move ${title(Sockets.others(graph, page, sel.move)[0])} to.`, quiet('A used port swaps the two.')), cancel];
     if (sel?.id) {
         const {type, name, number} = Sockets.parse(sel.id), port = type === 's' && number;
         if (!Sockets.free(graph, page, sel.id)) return ['', el('div', {}, mark(sel.id), ` ${upper(title(sel.id))} is in use. `, !canSeeCustomers && quiet('You may not see which customer it is.')), round('x', 'Close', () => choose(null))];
         if (!canEdit) return ['', el('div', {}, mark(sel.id), ` ${upper(title(sel.id))} is free.`), round('x', 'Close', () => choose(null))];
-        const drop = box && port && canSeeCustomers && !waiting, noSwitch = name === 'in' && type === 'd' && !groups.some(group => group.kind === 'switch');
-        return ['on', el('div', {}, mark(sel.id), ` ${upper(title(sel.id))}. `, quiet(noSwitch ? 'Add a switch first, with the Equipment button.' : drop ? 'Now tap what it connects to, or draw a drop cable from it.' : 'Now tap what it connects to.')),
-            name === 'in' && type === 'd' && button('VLANs', () => vlanDialog(page, sel.id)), drop && button('Draw a drop', () => startDrawing(place, sel.id), 'key'), cancel];
+        const link = type === 'c' && isRadio(cableOf(Sockets.parse(sel.id).id)), drop = box && port && canSeeCustomers && !waiting, noSwitch = place.kind === 'pop' && (name === 'in' && type === 'd' || link) && !groups.some(group => group.kind === 'switch');
+        return ['on', el('div', {}, mark(sel.id), ` ${upper(title(sel.id))}. `, quiet(noSwitch ? 'Add a switch first, with the Equipment button.' : drop ? 'Now tap what it connects to, or draw a drop cable from it.' : link ? 'Now tap a port of a switch.' : 'Now tap what it connects to.')),
+            name === 'in' && type === 'd' && place.kind === 'pop' && button('VLANs', () => vlanDialog(page, sel.id)), drop && button('Draw a drop', () => startDrawing(place, sel.id), 'key'), cancel];
     }
     if (sel?.pair) {
-        const [a, b] = sel.pair, wire = Sockets.wires(graph, page).find(item => samePair(sel.pair, item.a, item.b)), count = wire?.customers ?? 0, input = sel.pair.find(id => /^d\d+\.in\./.test(id));
-        const port = sel.pair.find(id => /^s\d+\.\d/.test(id)), drop = sel.pair.find(id => id[0] === 'c' && cableOf(Sockets.parse(id).id)?.kind === 'drop');
+        const [a, b] = sel.pair, wire = Sockets.wires(graph, page).find(item => samePair(sel.pair, item.a, item.b)), count = wire?.customers ?? 0, input = place.kind === 'pop' && sel.pair.find(id => /^d\d+\.in\./.test(id));
+        const port = sel.pair.find(id => /^s\d+\.\d/.test(id)), drop = sel.pair.find(id => id[0] === 'c' && (cableOf(Sockets.parse(id).id)?.kind === 'drop' || isLine(cableOf(Sockets.parse(id).id))));
         const who = count === 1 && drop ? title(drop) : plural(count, 'customer');
         if (ui.ask) return ['bad', el('div', {}, !count ? 'Remove this joint?' : input ? `${who} ${count === 1 ? 'is' : 'are'} behind this link.` : `${who} will lose the path to the POP.`), button('Keep', () => choose(sel)), button('Remove', () => removeJoint(sel.pair), 'red')];
         const list = input && Sockets.vlans(byId(graph.devices, Sockets.parse(input).id), Sockets.parse(input).number);
@@ -153,6 +156,7 @@ function pageBar(place, groups) {
 function emptyPage(place, groups) {
     const cables = groups.filter(group => group.kind === 'cable'), draws = canEdit && button('Draw a cable from here', () => startDrawing(place), 'key');
     if (place.kind === 'closure' && groups.length < 2) return el('div', {class: 'nm-empty-page'}, el('h3', {}, cables.length ? 'Only one fibre ends here' : 'No fibre ends here yet'), el('p', {}, cables.length ? `${cables[0].title} stops at this closure. Draw a second cable to join them, or add a splitter.` : 'Draw a cable to this closure, or cut it into one that passes.'), passingRows(place), draws);
+    if (place.kind === 'tower' && !groups.length) return emptyTower(place);
     if (place.kind === 'pop' && !groups.length) return el('div', {class: 'nm-empty-page'}, el('h3', {}, 'Nothing in this POP yet'), el('p', {}, 'Write down its OLT, LIU and switch with the Equipment button, and draw the cables that leave it.'), draws);
     if (place.kind === 'splitter' && !groups.some(group => group.kind === 'splitter')) return el('div', {class: 'nm-empty-page'}, el('h3', {}, 'No splitter in this box yet'), el('p', {}, canEdit ? 'Add one with the Splitter button to give customers a port.' : 'Someone with edit permission can add one.'));
     return null;
@@ -166,7 +170,7 @@ function drawPage() {
     const same = Number(pageBox.dataset.place) === ui.page, top = same ? pageBox.querySelector('.nm-scroll')?.scrollTop ?? 0 : 0, house = place.kind === 'building', groups = house ? [] : Sockets.groups(graph, ui.page), empty = emptyPage(place, groups);
     // On a phone the switch stands under the OLT, so three columns fit.
     const columns = [0, 1, 2, 3].map(number => groups.filter(group => (isPhone() ? Math.min(group.column, 2) : group.column) === number)).filter((list, number) => list.length || (place.kind !== 'pop' && number < 2));
-    const [tone, ...bar] = house ? buildingBar(place) : pageBar(place, groups), add = place.kind === 'pop' ? ['Equipment', () => deviceDialog(ui.page)] : ['Splitter', () => splitterDialog(ui.page)];
+    const [tone, ...bar] = house ? buildingBar(place) : pageBar(place, groups), add = place.kind === 'pop' ? ['Equipment', () => deviceDialog(ui.page)] : place.kind === 'tower' ? ['Sector', () => sectorDialog(ui.page)] : ['Splitter', () => splitterDialog(ui.page)];
     const marked = !!place.notes || photosOf({place: Number(place.id)}).length > 0;
     pageBox.dataset.place = ui.page;
     refill(pageBox,
@@ -185,7 +189,7 @@ function drawWires() {
     if (!svg) return;
     const box = board.getBoundingClientRect(), spot = id => board.querySelector(`[data-key="${CSS.escape(id)}"]`)?.getBoundingClientRect();
     const line = (d, look) => { const path = document.createElementNS('http://www.w3.org/2000/svg', 'path'); path.setAttribute('d', d); Object.entries(look).forEach(([key, value]) => path.setAttribute(key, value)); return path; };
-    svg.replaceChildren(...Sockets.wires(graph, ui.page).flatMap(wire => {
+    svg.replaceChildren(...Sockets.wires(graph, ui.page).filter(wire => !wire.a.endsWith('.air') && !wire.b.endsWith('.air')).flatMap(wire => {
         let [a, b] = [spot(wire.a), spot(wire.b)];
         if (!a || !b) return [];
         if (a.left > b.left + 5) [a, b] = [b, a];

@@ -11,16 +11,19 @@ function startMeasure() {
     ui.card = ui.trace = ui.cuts = ui.found = null;
     draw();
 }
-const canMeasure = place => Sockets.ending(graph, place.id).length > 0;
+const canMeasure = place => fibresAt(place.id).length > 0;
+/** An OTDR only measures fibre, so radio is left out. */
+const fibresAt = id => Sockets.ending(graph, id).filter(cable => !isRadio(cable));
 /** Where the person measured. Without a fibre there is nothing to measure. */
 function measureAt(place) {
+    if (!canMeasure(place) && Sockets.ending(graph, place.id).length) return toast(`An OTDR only measures fibre. ${place.name} is on radio.`);
     if (!canMeasure(place)) return toast(`No fibre ends at ${place.name}. Tap a POP, a closure, a box${canSeeCustomers ? ' or a customer' : ''}.`);
     readingDialog({place: Number(place.id)});
 }
 
 /** Cores that are joined here come first, the one with the most customers at the top. */
 function coresAt(placeId) {
-    const list = Sockets.ending(graph, placeId).flatMap(cable => {
+    const list = fibresAt(placeId).flatMap(cable => {
         const used = new Set(Sockets.usedCores(graph, cable.id, placeId));
         return Array.from({length: Number(cable.cores)}, (_, index) => ({cable, core: index + 1, used: used.has(index + 1), customers: Sockets.customersOn(graph, `c${cable.id}.${index + 1}`) ?? 0}));
     });

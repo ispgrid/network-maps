@@ -1,7 +1,7 @@
 // What a tap on the map does, and everything that is put on the map: places, cables and routes.
 const PLACE_TEXT = {
     pole: 'Tap the map where the pole is.', chamber: 'Tap the map or a cable where the chamber is.', closure: 'Tap the map, a pole, a chamber or a cable where the closure is.',
-    building: 'Tap the map where the building is.', splitter: 'Tap the map, a pole, a chamber or a building where the splitter box is.', pop: 'Tap the map where the POP is.',
+    building: 'Tap the map where the building is.', splitter: 'Tap the map, a pole, a chamber or a building where the splitter box is.', pop: 'Tap the map where the POP is.', tower: 'Tap the map where the tower is.',
 };
 /** The customer page sent the person here to set one location. They go back there afterwards. */
 let returnTo = null;
@@ -31,6 +31,7 @@ function sayMode(mode) {
     if (mode.type === 'cut') return ['Tap a cable to test a cut.'];
     if (mode.type === 'measure') return [`Tap the place you measured from.${zoomedOut() && canSeeCustomers ? ' Zoom in to see customers.' : ''}`];
     if (mode.type === 'add') return [mode.account ? `Tap the map where ${mode.account.name} is.` : PLACE_TEXT[mode.kind]];
+    if (mode.radio) return sayRadio(mode);
     if (!mode.from) return [zoomedOut() ? 'Tap where the cable starts. Zoom in to see poles and customers.' : 'Tap where the cable starts.'];
     const last = mode.points.at(-1), pole = last?.pole_id && placeOf(last.pole_id), undo = mode.points.length > 0 && button('Undo point', () => { mode.points.pop(); draw(); }, 'small');
     return [`${mode.points.length ? `${plural(mode.points.length, 'point')} from` : 'From'} ${placeOf(mode.from).name}. Tap the next pole, chamber or bend, or where it ends.`, pole && button(`End at ${pole.name}`, () => { mode.points.pop(); finishCable(pole); }, 'small key'), undo];
@@ -45,6 +46,7 @@ function tapMap(latlng) {
     if (!mode) { if (ui.card || ui.trace || ui.found) closeCard(); return; }
     if (mode.type === 'add') return placeForm(spot);
     if (mode.type === 'measure') return toast('Tap the place, not the map or a cable.');
+    if (mode.radio) return toast(mode.join ? 'Tap a customer.' : 'Tap a POP or a tower.');
     if (mode.type === 'draw' && !mode.from) return toast('Tap the equipment where the cable starts.');
     if (mode.type === 'draw' && !mode.to) { mode.points.push({...spot, loop_metres: 0}); draw(); }
     if (mode.type === 'route') addRoutePoint({...spot, loop_metres: 0});
@@ -62,11 +64,11 @@ function tapPlace(place) {
     const {mode} = ui, drawing = ['draw', 'route'].includes(mode?.type);
     if (mode?.type === 'cut') return toast('Tap a cable, not a place.');
     // A pole under its equipment can carry the cable on, so it can be chosen while drawing.
-    const spot = map.latLngToContainerPoint(point(place)), underneath = drawing && !(mode.type === 'draw' && !mode.from);
+    const spot = map.latLngToContainerPoint(point(place)), underneath = drawing && !mode.radio && !(mode.type === 'draw' && !mode.from);
     // What a cable ends at, or what is measured, is inside the building.
     const open = other => other.kind !== 'building' || !['draw', 'measure'].includes(mode?.type) ? other : equipmentIn(other).length || mode.type === 'measure' ? equipmentIn(other) : other;
     const near = graph.places.filter(other => (shownPlaces.has(Number(other.id)) || (underneath && isHolder(other))) && map.latLngToContainerPoint(point(other)).distanceTo(spot) <= 24).flatMap(open);
-    const poles = near.filter(isHolder), pole = canHold(place) ? place : poles[0], choices = mode?.type === 'measure' ? near.filter(canMeasure) : mode && mode.type !== 'draw' ? [pole].filter(Boolean) : near;
+    const poles = near.filter(isHolder), pole = canHold(place) ? place : poles[0], choices = mode?.type === 'measure' ? near.filter(canMeasure) : mode?.radio ? near.filter(other => radioFits(mode.from && placeOf(mode.from), other)) : mode && mode.type !== 'draw' ? [pole].filter(Boolean) : near;
     if (mode?.to && mode.type === 'draw') return;
     if (mode?.type === 'route' && !isHolder(pole)) return tapMap({lat: Number(place.latitude), lng: Number(place.longitude)});
     if (choices.length < 2) return usePlace(choices[0] ?? place);
@@ -83,8 +85,12 @@ function usePlace(place) {
     if (mode.type === 'add') return placeForm({latitude: Number(place.latitude), longitude: Number(place.longitude)}, canHold(place) && ['closure', 'splitter'].includes(mode.kind) ? place : null);
     if (mode.type === 'route') return addRoutePoint({pole_id: id, loop_metres: 0});
     if (mode.to) return;
+    if (mode.radio && !mode.from && !isSite(place)) return toast('A radio link joins two sites. Tap a POP or a tower.');
+    if (!mode.from && place.kind === 'tower') mode.radio = true;
     if (!mode.from) { mode.from = id; return draw(); }
-    if (id === Number(mode.from)) return toast('The cable starts here. Tap the next pole, chamber or bend, or where it ends.');
+    if (id === Number(mode.from)) return toast(mode.radio ? 'It starts here. Tap the other end.' : 'The cable starts here. Tap the next pole, chamber or bend, or where it ends.');
+    if (mode.radio) return radioTo(place);
+    if (place.kind === 'tower') return placeOf(mode.from).kind === 'customer' ? radioTo(place) : toast('Fibre to a tower is not supported yet. Use Add, Radio link.');
     if (!isHolder(place)) return finishCable(place);
     if (mode.points.some(item => Number(item.pole_id) === id)) return toast(`${place.name} is already on this route.`);
     mode.points.push({pole_id: id, loop_metres: 0});

@@ -42,7 +42,7 @@ final class MapPage extends Component
     /** The scripts of the page, in the order they are put into it. The first two are plain rules that are tested on their own. */
     public const SCRIPTS = [
         'networks.js', 'sockets.js', 'map/state.js', 'map/draw.js', 'map/picker.js', 'map/card.js', 'map/trace.js',
-        'map/add.js', 'map/dialogs.js', 'map/notes.js', 'map/breaks.js', 'map/building.js', 'map/page.js', 'map/start.js',
+        'map/add.js', 'map/dialogs.js', 'map/notes.js', 'map/breaks.js', 'map/building.js', 'map/tower.js', 'map/page.js', 'map/start.js',
     ];
 
     public function mount(): void
@@ -258,6 +258,17 @@ final class MapPage extends Component
         return $this->attempt(function () use ($placeId, $pairs, $revision): void {
             $this->authorizeSockets($placeId, $pairs);
             app(JoinService::class)->disconnect($placeId, $pairs, $revision);
+        });
+    }
+
+    /** @return array{result: mixed, error: ?string, stale: bool} */
+    public function moveToSector(int $placeId, string $line, string $sector, int $revision): array
+    {
+        $this->authorize(Abilities::EDIT);
+
+        return $this->attempt(function () use ($placeId, $line, $sector, $revision): void {
+            $this->authorizeSockets($placeId, [[$line, $sector]]);
+            app(JoinService::class)->moveToSector($placeId, $line, $sector, $revision);
         });
     }
 

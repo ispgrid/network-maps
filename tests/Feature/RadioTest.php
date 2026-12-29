@@ -175,3 +175,16 @@ it('fits any number of customers on a sector', function () {
 it('does not look for a fibre break on radio', function () {
     expect(fn () => (new BreakFinder)->find(Graph::from($this->store->snapshot()), 1, 5, 1, 100.0))->toThrow(InvalidArgumentException::class, 'An OTDR only measures fibre. This is a radio link.');
 });
+
+it('moves a customer to another sector in one step, or not at all', function () {
+    ($this->join)(7, ['c7.1', 'd6.air'], ['c5.1', 'd6.in.1']);
+    $revision = ($this->revision)(7);
+    $this->joins->moveToSector(7, 'c7.1', 'd7.air', $revision);
+    expect(($this->at)(7))->toEqualCanonicalizing(['c5.1 d6.in.1', 'c7.1 d7.air'])->and(($this->revision)(7))->toBe($revision + 1);
+
+    $before = ($this->at)(7);
+    foreach ([['c7.1', 'd8.air'], ['c7.1', 'd6.in.1'], ['c5.1', 'd7.air'], ['c6.1', 'd7.air']] as [$line, $to]) {
+        expect(fn () => $this->joins->moveToSector(7, $line, $to, $revision + 1))->toThrow(InvalidArgumentException::class);
+    }
+    expect(($this->at)(7))->toBe($before)->and(($this->revision)(7))->toBe($revision + 1);
+});

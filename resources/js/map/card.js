@@ -1,5 +1,5 @@
 // The card on the map: what something is, how full it is, and one main button.
-const SIGNS = {cable: 'path', cut: 'cut', building: 'house'};
+const SIGNS = {cable: 'path', cut: 'cut', building: 'house', tower: 'waves', radio: 'waves'};
 const badge = (kind, off = false) => el('span', {class: `nm-badge ${kind} ${off ? 'off' : ''}`}, SIGNS[kind] ? icon(SIGNS[kind]) : KINDS[kind]?.[1] ?? '');
 
 /** Badge, name and what it is, with the three dots and the cross. */
@@ -84,9 +84,10 @@ function placeCard(place) {
         const used = pons.filter(pon => Sockets.others(graph, id, pon).length).length, customers = pons.reduce((sum, pon) => sum + (Sockets.customersOn(graph, pon) ?? 0), 0);
         return [title(), el('div', {class: 'nm-facts'},
             devices.length ? el('div', {}, devices.map(device => el('div', {}, device.name, quiet(device.rack ? ` in ${device.rack}` : ' in no rack')))) : el('div', {class: 'nm-alert'}, 'No OLT, LIU or switch is written down yet.'),
-            el('div', {class: 'nm-quiet'}, [`${plural(ends.length, 'fibre')} out`, `${plural(used, 'PON')} in use`, canSeeCustomers && plural(customers, 'customer')].filter(Boolean).join(', ')), noteLine({place: id})),
+            el('div', {class: 'nm-quiet'}, [`${plural(ends.filter(cable => !isRadio(cable)).length, 'fibre')} out`, ends.some(isRadio) && plural(ends.filter(isRadio).length, 'radio link'), `${plural(used, 'PON')} in use`, canSeeCustomers && plural(customers, 'customer')].filter(Boolean).join(', ')), noteLine({place: id})),
         actions(button('Open POP', () => openPage(id), 'key'))];
     }
+    if (place.kind === 'tower') return towerCard(place, title);
     if (place.kind === 'building') return buildingCard(place, title);
     if (isHolder(place)) {
         const passing = graph.cables.filter(cable => waypointsOf(cable).some(item => Number(item.pole_id) === id)), key = `pass.${id}`, few = passing.length > 4 && !ui.open.has(key);
@@ -116,14 +117,15 @@ const readDate = text => { const date = new Date(String(text).replace(' ', 'T'))
 
 function cableMenu(cable) {
     return () => [
-        canEdit && ['edit', 'Edit cable', () => cableDialog(cable)],
+        canEdit && (isRadio(cable) ? ['edit', 'Rename', () => radioDialog(cable)] : ['edit', 'Edit cable', () => cableDialog(cable)]),
         noteEntry({cable: Number(cable.id)}),
-        canEdit && ['path', 'Change the route', () => startRoute(cable)],
+        canEdit && !isRadio(cable) && ['path', 'Change the route', () => startRoute(cable)],
         ...NetworkView.cableNetworks(graph, cable).filter(id => id !== ui.network).map(id => ['path', `Open ${networkName(id)}`, () => openNetwork(id)]),
         canEdit && ['bin', 'Delete', () => deleteCableDialog(cable), true],
     ];
 }
 function cableCard(cable) {
+    if (isRadio(cable)) return radioCard(cable);
     const ends = [cable.from_place_id, cable.to_place_id].map(placeOf), inside = NetworkView.cableNetworks(graph, cable);
     const carrying = Array.from({length: Number(cable.cores)}, (_, index) => index + 1).map(number => [number, Sockets.customersOn(graph, `c${cable.id}.${number}`)]).filter(([, count]) => count);
     return [cardTitle('cable', Sockets.cableName(graph, cable), `${CABLES[cable.kind]}, ${Math.round(cableMetres(cable))} m${Number(cable.underground) ? ', underground' : ''}`, {menu: cableMenu(cable)}),

@@ -62,6 +62,20 @@ final class JoinService
         });
     }
 
+    /** Takes a radio customer off their sector and puts them on another one of the same tower. */
+    public function moveToSector(int $placeId, string $line, string $sector, int $revision): void
+    {
+        $this->database->transaction(function () use ($placeId, $line, $sector, $revision): void {
+            $this->lockPlace($placeId, $revision);
+            foreach ($this->jointsAt($placeId) as $joint) {
+                if ((string) $joint['a'] === $line && $joint['b']->name === 'air') {
+                    $this->database->table('network_map_connections')->where('id', $joint['connection'])->delete();
+                }
+            }
+            $this->join($placeId, [[$line, $sector]], $revision);
+        });
+    }
+
     /** What is on one splitter port goes to the other, and the other way round. One of them may be free. */
     public function swap(int $placeId, string $a, string $b, int $revision): void
     {
@@ -280,7 +294,7 @@ final class JoinService
             'sector.air' => PHP_INT_MAX,
             default => 0,
         };
-        if ($socket->number > $limit) {
+        if ($limit === 0 || $socket->number > $limit) {
             throw new InvalidArgumentException('Choose a port that exists here.');
         }
 

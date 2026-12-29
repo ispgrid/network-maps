@@ -76,7 +76,8 @@ it('needs customer permission to touch a socket that holds a customer drop', fun
         ->and(fn () => $this->page->disconnect(3, [['s3.1', 's3.1']], 2))->toThrow(AuthorizationException::class)
         ->and(fn () => $this->page->swapPorts(3, 's3.1', 's3.2', 2))->toThrow(AuthorizationException::class)
         ->and(fn () => $this->page->connect(3, [['c4.1', 'c3.2']], 2))->toThrow(AuthorizationException::class)
-        ->and(fn () => $this->page->matchCores(3, 3, 4, 2))->toThrow(AuthorizationException::class);
+        ->and(fn () => $this->page->matchCores(3, 3, 4, 2))->toThrow(AuthorizationException::class)
+        ->and(fn () => $this->page->moveToSector(7, 'c7.1', 'd7.air', 1))->toThrow(AuthorizationException::class);
     expect(mapJoints($this->database))->toBe($before)
         ->and($this->page->connect(3, [['c3.2', 's3.2']], 2)['error'])->toBeNull();
 });

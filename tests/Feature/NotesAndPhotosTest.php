@@ -189,7 +189,7 @@ it('deletes the files with their place or cable, and keeps them when the delete 
     $this->photos->add('place', 2, ($this->picture)(), 1);
     $this->photos->add('cable', 3, ($this->picture)(), 1);
 
-    expect($this->page->deletePlace(1, 1)['error'])->toBe('Remove or move connected fibres first.')->and($this->disk->allFiles())->toHaveCount(3)
+    expect($this->page->deletePlace(1, 1)['error'])->toBe('Remove its cables and radio links first.')->and($this->disk->allFiles())->toHaveCount(3)
         ->and($this->page->deleteCable(3, 9)['stale'])->toBeTrue()->and($this->disk->allFiles())->toHaveCount(3)
         ->and($this->page->deleteCable(3, 1)['error'])->toBeNull()->and($this->disk->allFiles())->toHaveCount(2)
         ->and($this->page->deletePlace(2, (int) ($this->table)('places')->find(2)->revision)['error'])->toBeNull()->and($this->disk->allFiles())->toHaveCount(1)

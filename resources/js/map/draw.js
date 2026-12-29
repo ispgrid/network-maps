@@ -1,13 +1,13 @@
 // The map itself: places, cables, names, networks, and what is being drawn.
-const layers = {areas: null, cables: null, places: null, labels: null, draft: null, plates: null};
+const layers = {areas: null, sectors: null, cables: null, places: null, labels: null, draft: null, plates: null};
 const LINES = {feeder: '#2563eb', distribution: '#ea850c', drop: '#0d9488'};
-const PINS = {pop: 'POP', closure: 'JC', splitter: 'FDB', chamber: 'CH', building: ''};
+const PINS = {pop: 'POP', closure: 'JC', splitter: 'FDB', chamber: 'CH', building: '', tower: ''};
 const isDark = () => document.documentElement.classList.contains('dark');
 let shownPlaces = new Set(), drawnZoom = '';
 
 /** Zoomed out, the Full network leaves out customers, drops, poles and chambers. */
 const zoomedOut = () => ui.network === null && map.getZoom() < DETAIL_ZOOM;
-const zoomLook = () => `${zoomedOut()} ${map.getZoom() >= DETAIL_ZOOM} ${map.getZoom() >= 18}`;
+const zoomLook = () => `${zoomedOut()} ${map.getZoom() >= SECTOR_ZOOM} ${map.getZoom() >= DETAIL_ZOOM} ${map.getZoom() >= 18}`;
 
 const waypointsOf = cable => index.waypoints.get(Number(cable.id)) ?? [];
 function cablePoints(cable) {
@@ -34,6 +34,7 @@ function drawMap() {
     // A building shows what happens to the customers in it.
     const markOf = place => { const ids = place.kind === 'building' ? residentsOf(place).map(item => Number(item.id)) : [Number(place.id)]; return ids.some(id => affected.has(id)) ? 'affected' : ids.some(id => unknown.has(id)) ? 'unknown' : ''; };
     graph.places.forEach(place => drawPlace(place, {view, far, kept, mark: markOf(place), affected}));
+    drawSectors(tower => view.fadedPlaces.has(Number(tower.id)));
     drawFound();
     drawNetworks();
     drawDraft();
@@ -42,14 +43,14 @@ function drawMap() {
 function drawCable(cable, {view, far, kept, traced, cut, dimmed}) {
     const id = Number(cable.id), faded = view.fadedCables.has(id), chosen = Number(ui.card?.cable) === id;
     if (!faded && !view.cables.has(id)) return;
-    if (far && cable.kind === 'drop' && !cut && !traced && ![cable.from_place_id, cable.to_place_id].some(end => kept.has(Number(end)))) return;
+    const drop = cable.kind === 'drop' || isLine(cable), radio = isRadio(cable);
+    if (far && drop && !cut && !traced && ![cable.from_place_id, cable.to_place_id].some(end => kept.has(Number(end)))) return;
     const points = cablePoints(cable), [from, to] = [cable.from_place_id, cable.to_place_id].map(placeOf);
     // A drop inside a building has nothing to show on the map.
     if (points.length < 2 || (from.mounted_on_id && from.mounted_on_id === to.mounted_on_id && isInside(from))) return;
-    const drop = cable.kind === 'drop';
     if (chosen) L.polyline(points, {color: '#22c55e', weight: 15, opacity: .55, interactive: false}).addTo(layers.cables);
     if (Number(cable.underground)) L.polyline(points, {className: 'nm-under', weight: drop ? 10 : 12, opacity: faded || (dimmed && !traced) ? .35 : 1, interactive: false}).addTo(layers.cables);
-    L.polyline(points, {color: cut ? '#dc2626' : traced ? '#a855f7' : LINES[cable.kind], opacity: faded || (dimmed && !traced) ? .35 : 1, weight: traced ? 8 : drop ? 3.5 : 5, dashArray: cut ? '3 11' : drop && !traced ? '6 6' : null, interactive: false}).addTo(layers.cables);
+    L.polyline(points, {className: radio && !cut && !traced ? 'nm-radio' : '', color: cut ? '#dc2626' : traced ? '#a855f7' : LINES[cable.kind], opacity: faded || (dimmed && !traced) ? .35 : 1, weight: traced ? 8 : drop ? 3.5 : 5, dashArray: cut ? '3 11' : radio ? (traced ? '1 14' : '1 10') : drop && !traced ? '6 6' : null, interactive: false}).addTo(layers.cables);
     // A wide line that is not seen, so a thumb can hit a thin cable.
     L.polyline(points, {className: 'nm-hit', weight: 24, opacity: 0, bubblingMouseEvents: false}).on('click', event => tapCable(cable, event.latlng)).addTo(layers.cables);
     if (ui.names && cable.name && !faded && !dimmed && map.getZoom() >= DETAIL_ZOOM) label(middle(points), cable.name, 'cable');
@@ -70,7 +71,7 @@ function drawPlace(place, {view, far, kept, mark, affected}) {
     shownPlaces.add(id);
     const chosen = [ui.card?.place, ui.trace?.place, ui.found?.reading.place, ui.mode?.from].some(other => Number(other) === id || (kind === 'building' && Number(placeOf(other)?.mounted_on_id) === id));
     const residents = kind === 'building' ? residentsOf(place) : [], lost = residents.filter(item => affected.has(Number(item.id))).length;
-    const pin = el('div', {class: `nm-pin ${kind} ${mark || (kind === 'customer' && !isActive(place) ? 'inactive' : '')} ${chosen ? 'chosen' : ''}`}, kind === 'building' ? [icon('house'), residents.length > 0 && el('b', {}, lost || residents.length)] : PINS[kind] ?? '');
+    const pin = el('div', {class: `nm-pin ${kind} ${mark || (kind === 'customer' && !isActive(place) ? 'inactive' : '')} ${chosen ? 'chosen' : ''}`}, kind === 'building' ? [icon('house'), residents.length > 0 && el('b', {}, lost || residents.length)] : kind === 'tower' ? icon('waves') : PINS[kind] ?? '');
     const marker = L.marker(point(place), {icon: L.divIcon({className: 'nm-marker', html: pin, iconSize: [40, 40], iconAnchor: [20, 20]}), opacity: faded ? .5 : 1, zIndexOffset: chosen ? 900 : big ? 300 : 0});
     if (matchMedia('(hover:hover)').matches) marker.bindTooltip(el('span', {}, place.name), {direction: 'top', offset: [0, -16]});
     marker.on('click', event => { L.DomEvent.stopPropagation(event); tapPlace(place); }).addTo(layers.places);

@@ -56,9 +56,10 @@
 .nm-draft{stroke:var(--nm-text)}
 .nm-marker.leaflet-marker-icon{display:grid;place-items:center}
 .nm-pin{width:20px;height:20px;border:3px solid #fff;border-radius:50%;background:#16a34a;box-shadow:0 1px 5px #0008}
-.nm-pin.pop,.nm-pin.closure,.nm-pin.splitter,.nm-pin.chamber,.nm-pin.building{display:grid;place-items:center;width:34px;height:34px;border-radius:9px;color:#fff;font-size:11px;font-weight:800}
+.nm-pin.pop,.nm-pin.closure,.nm-pin.splitter,.nm-pin.chamber,.nm-pin.building,.nm-pin.tower{display:grid;place-items:center;width:34px;height:34px;border-radius:9px;color:#fff;font-size:11px;font-weight:800}
 .nm-pin.building{position:relative;background:#0e7490}.nm-pin.building.affected{background:#dc2626}.nm-pin .nm-i{width:20px;height:20px}
 .nm-pin.building b{position:absolute;right:-13px;top:-13px;min-width:23px;padding:0 5px;border:2px solid #fff;border-radius:12px;background:#15803d;font-size:12px;line-height:19px;text-align:center}.nm-pin.building.affected b{background:#991b1b}
+.nm-pin.tower{background:#18181b}.nm-radio{stroke:var(--nm-text)}.nm-sector{fill:#0284c7;fill-opacity:.16;stroke:#0369a1;stroke-opacity:.6}.nm-sector.faded{opacity:.4}
 .nm-pin.chamber{background:#57534e}.nm-under{stroke:#57534e}.dark .nm-under{stroke:#a8a29e}
 .nm-pin.pop{background:#15803d}.nm-pin.closure{background:#334155}.nm-pin.splitter{background:#b45309}
 .nm-pin.pole{width:15px;height:15px;background:#6b8571}
@@ -90,7 +91,7 @@
 .nm-title h2{font-size:20px;font-weight:800;line-height:1.2;overflow-wrap:anywhere}
 .nm-title p{color:var(--nm-muted);font-size:14px}
 .nm-badge{display:grid;place-items:center;width:38px;height:38px;flex:none;border-radius:10px;background:#334155;color:#fff;font-size:12px;font-weight:800}
-.nm-badge.building{background:#0e7490}.nm-badge.chamber{background:#57534e}.nm-badge.pop{background:#15803d}.nm-badge.splitter{background:#b45309}.nm-badge.customer{border-radius:50%;background:#15803d}.nm-badge.pole,.nm-badge.end{background:#526d58}.nm-badge.cable{background:#2563eb}.nm-badge.cut{background:#b91c1c}.nm-badge.off{background:#737373}
+.nm-badge.tower,.nm-badge.radio{background:#3f3f46}.nm-badge.building{background:#0e7490}.nm-badge.chamber{background:#57534e}.nm-badge.pop{background:#15803d}.nm-badge.splitter{background:#b45309}.nm-badge.customer{border-radius:50%;background:#15803d}.nm-badge.pole,.nm-badge.end{background:#526d58}.nm-badge.cable{background:#2563eb}.nm-badge.cut{background:#b91c1c}.nm-badge.off{background:#737373}
 .nm-round{display:grid;place-items:center;width:42px;height:42px;flex:none;padding:0;border:0;border-radius:10px;background:none}
 .nm .nm-round{color:var(--nm-muted)}
 .nm .nm-round:hover{background:var(--nm-soft);color:var(--nm-text)}
@@ -230,10 +231,11 @@ form .nm-alert,.nm-tiles+.nm-alert{margin-top:12px}
 .nm-tick input{width:22px;height:22px;accent-color:var(--nm-green)}
 .nm-chips{display:flex;flex-wrap:wrap;gap:7px;margin-top:5px}
 .nm .nm-chips button{flex:1 0 auto;min-width:52px;min-height:44px;padding:0 10px;border:1.5px solid var(--nm-line);border-radius:10px;background:none;color:var(--nm-text);font-weight:700}
+.nm-chips.four button{flex:1 0 22%}
 .nm .nm-chips [aria-pressed=true]{border-color:var(--nm-green);background:var(--nm-mint);color:var(--nm-mint-text)}
 .nm-toast{position:absolute;z-index:50;left:50%;bottom:92px;display:flex;align-items:center;gap:12px;width:max-content;max-width:calc(100% - 28px);padding:11px 16px;border-radius:12px;background:#18181b;color:#fafafa;box-shadow:0 8px 30px #0007;transform:translateX(-50%)}
 .dark .nm-toast{background:#fafafa;color:#18181b}
-.nm .nm-toast button{min-width:44px;min-height:40px;margin:-6px -8px -6px 0;padding:0 8px;border:0;background:none;color:#4ade80;font-weight:800}
+.nm .nm-toast button{flex:none;min-width:44px;min-height:40px;margin:-6px -8px -6px 0;padding:0 8px;border:0;background:none;color:#4ade80;font-weight:800}
 .dark .nm .nm-toast button{color:#15803d}
 .nm-toast.bad,.dark .nm-toast.bad{background:var(--nm-bad-soft);color:var(--nm-bad);border:1px solid var(--nm-bad)}
 .nm .nm-toast.bad button,.dark .nm .nm-toast.bad button{color:var(--nm-bad)}
@@ -260,6 +262,7 @@ form .nm-alert,.nm-tiles+.nm-alert{margin-top:12px}
 .nm-page .nm-title h2{font-size:18px}
 .nm-scroll{padding:12px 10px 30px}
 .nm-board{gap:0 42px}
+.nm-board.tower{grid-template-columns:138px minmax(0,1fr);gap:0 24px}
 .nm-board.splitter{grid-template-columns:136px minmax(0,1fr);gap:0 24px}
 .nm-board.c3{gap:0 24px;padding-right:14px}
 .nm-sock{min-height:44px;padding:4px 8px;gap:7px}
@@ -274,7 +277,7 @@ form .nm-alert,.nm-tiles+.nm-alert{margin-top:12px}
 .c3 .nm-more-rows{padding:0 2px}
 .nm-bar{padding:9px 10px}
 .nm-bar .nm-btn{padding:0 12px}
-.nm-toast{bottom:88px}
+.nm-toast{bottom:98px}
 .nm:not(.nm-paged):has(.nm-card:not([hidden])) .nm-toast{bottom:calc(var(--nm-card,0px) + 18px)}
 }
 </style>

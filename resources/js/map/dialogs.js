@@ -13,7 +13,7 @@ function formDialog(title, fields, label, run, {danger = false} = {}) {
 
 function addDialog() {
     const tile = (kind, text, run) => el('button', {type: 'button', click: () => { closeDialog(); run(); }}, badge(kind), el('small', {}, text));
-    dialog('Add to the map', el('div', {class: 'nm-tiles'}, ['pole', 'chamber', 'closure', 'splitter', 'pop', 'building'].map(kind => tile(kind, KINDS[kind][0], () => startPlace(kind))), canSeeCustomers && tile('customer', 'Customer', customerDialog), tile('cable', 'Cable', () => startDrawing())));
+    dialog('Add to the map', el('div', {class: 'nm-tiles'}, ['pole', 'chamber', 'closure', 'splitter', 'pop', 'tower', 'building'].map(kind => tile(kind, KINDS[kind][0], () => startPlace(kind))), canSeeCustomers && tile('customer', 'Customer', customerDialog), tile('cable', 'Cable', () => startDrawing()), tile('radio', 'Radio link', () => startRadio())));
 }
 
 /** Finds the account that is to be put on the map. */
@@ -59,9 +59,9 @@ function spareDialog(cable, place) {
     formDialog(Sockets.cableName(graph, cable), [el('p', {class: 'nm-quiet'}, `${upper(seat(place))}. It counts when you look for a break.`), metres.box], 'Save', alert => change('Spare cable saved', () => save(Number(metres.input.value)), () => save(before), {alert}));
 }
 function deleteCableDialog(cable) {
-    const count = Sockets.customersOn(graph, `k${cable.id}`);
+    const count = Sockets.customersOn(graph, `k${cable.id}`), word = isLine(cable) ? 'Radio line' : isRadio(cable) ? 'Radio link' : 'Cable';
     formDialog(`Delete ${lower(Sockets.cableName(graph, cable))}?`, [count > 0 && el('div', {class: 'nm-alert bad'}, `${plural(count, 'customer')} will lose the path to the POP.`), el('p', {class: 'nm-quiet'}, `Its joints${cable.notes || photosOf({cable: cable.id}).length ? ', note and photos' : ''} go too. Other cables stay. This cannot be undone.`)], 'Delete',
-        alert => change('Cable deleted', () => send('deleteCable', Number(cable.id), Number(cable.revision)), null, {alert}), {danger: true});
+        alert => change(`${word} deleted`, () => send('deleteCable', Number(cable.id), Number(cable.revision)), null, {alert}), {danger: true});
 }
 function cutInDialog(place, cable) {
     const first = field('First part', cable.name ? `${cable.name} (1)` : '', {maxlength: 120}), second = field('Second part', cable.name ? `${cable.name} (2)` : '', {maxlength: 120});
@@ -112,19 +112,21 @@ function deviceDialog(placeId, device = null) {
         paint();
     }}, title, el('small', {}, text))));
     paint();
-    const values = item => ({kind: item.kind, name: item.name, rack: item.rack ?? '', ports: Number(item.ports), inputs: Number(item.inputs ?? 0)}), revision = () => Number(placeOf(placeId).revision);
+    const revision = () => Number(placeOf(placeId).revision);
     formDialog(device ? `Edit ${device.name}` : 'Add equipment', [tiles, name.box, sizes, rack.box], device ? 'Save' : 'Add', alert => {
         const input = {kind: state.kind, name: name.input.value, rack: rack.input.value, ports: Number(state.ports.value), inputs: Number(state.inputs?.value ?? 0)};
-        return device ? change(`${input.name} saved`, () => send('saveDevice', placeId, input, Number(device.id), revision()), () => send('saveDevice', placeId, values(device), Number(device.id), revision()), {alert})
+        return device ? change(`${input.name} saved`, () => send('saveDevice', placeId, input, Number(device.id), revision()), () => send('saveDevice', placeId, deviceValues(device), Number(device.id), revision()), {alert})
             : change(`${input.name} added`, () => send('saveDevice', placeId, input, null, revision()), saved => send('removeDevice', placeId, Number(saved.id), revision()), {alert});
     });
     if (free) dialogBox.append(button([icon('bin'), `Remove ${device.name}`], async () => { if (await removeDevice(placeId, device)) closeDialog(); }, 'red wide'));
 }
+/** What was written down about equipment, to put it back. */
+const deviceValues = device => ({kind: device.kind, name: device.name, rack: device.rack ?? '', ports: Number(device.ports), inputs: Number(device.inputs ?? 0), ...(device.kind === 'sector' ? Sockets.sectorOf(device) : {})});
 function removeDevice(placeId, device) {
     const revision = () => Number(placeOf(placeId).revision);
     return change(`${device.name} removed`, () => send('removeDevice', placeId, Number(device.id), revision()), async () => {
-        const saved = await send('saveDevice', placeId, {kind: device.kind, name: device.name, rack: device.rack ?? '', ports: Number(device.ports), inputs: Number(device.inputs ?? 0)}, null, revision());
-        for (let input = 1; input <= Number(device.inputs ?? 0); input++) if (Sockets.vlans(device, input)) { await reload(); await send('saveVlans', placeId, Number(saved.id), input, Sockets.vlans(device, input), revision()); }
+        const saved = await send('saveDevice', placeId, deviceValues(device), null, revision());
+        for (let input = 1; device.kind === 'olt' && input <= Number(device.inputs ?? 0); input++) if (Sockets.vlans(device, input)) { await reload(); await send('saveVlans', placeId, Number(saved.id), input, Sockets.vlans(device, input), revision()); }
     });
 }
 function vlanDialog(placeId, socket) {
