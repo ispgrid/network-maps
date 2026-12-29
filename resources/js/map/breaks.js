@@ -55,6 +55,7 @@ function findBreak(reading, alert) {
     return attempt(async () => {
         const answer = await $wire.findBreak(reading.place, reading.cable, reading.core, reading.metres);
         if (answer.error) throw Object.assign(refusal(answer.error), {plain: true});
+        await catchUp(answer.result.spots.map(spot => spot.cable_id));
         if (ui.page) closePage();
         clearMode();
         ui.card = ui.trace = ui.cuts = null;
@@ -72,7 +73,7 @@ function drawFound() {
     const {spots} = ui.found, line = (points, look) => points.length > 1 && L.polyline(points.map(spot => [Number(spot.latitude), Number(spot.longitude)]), {interactive: false, ...look}).addTo(layers.cables);
     spots.forEach(spot => line(spot.line, {color: '#a855f7', weight: 8}));
     spots.forEach(spot => line(spot.stretch, {color: '#dc2626', weight: 20, opacity: .45}));
-    spots.forEach((spot, index) => L.marker([Number(spot.latitude), Number(spot.longitude)], {interactive: false, keyboard: false, zIndexOffset: 1200, icon: L.divIcon({className: '', html: el('div', {class: 'nm-spot'}, spots.length > 1 ? String(index + 1) : icon('x')), iconSize: [30, 30], iconAnchor: [15, 15]})}).addTo(layers.places));
+    spots.forEach((spot, index) => L.marker([Number(spot.latitude), Number(spot.longitude)], {interactive: false, keyboard: false, zIndexOffset: 1200, icon: L.divIcon({className: '', html: el('div', {class: 'nm-spot'}, spots.length > 1 ? String(index + 1) : ui.found.hidden ? '?' : icon('x')), iconSize: [30, 30], iconAnchor: [15, 15]})}).addTo(layers.places));
 }
 
 const metresText = value => `${Math.round(value).toLocaleString('en-US')} m`;

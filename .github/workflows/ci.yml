@@ -52,7 +52,7 @@ jobs:
         run: vendor/bin/pint --test ../addon/src ../addon/tests
 
       - name: Browser rules
-        run: node --test addon/tests/js/networks.test.mjs
+        run: node --test addon/tests/js/*.test.mjs
 
       - name: Tests
         working-directory: core

@@ -169,7 +169,7 @@ const Sockets = (() => {
 
     function deviceGroup(graph, placeId, device, column) {
         const id = Number(device.id), socket = device.kind === 'olt' ? 'pon' : 'port', word = device.kind === 'olt' ? 'PON' : 'Port';
-        const row = (key, label) => { const other = others(graph, placeId, key).find(name => name[0] === 'd' || owner(graph, placeId, name)?.kind === 'link'); return {id: key, number: parse(key).number, label, state: state(graph, placeId, key), partner: other ? title(graph, other) : ''}; };
+        const row = (key, label) => { const other = others(graph, placeId, key).find(name => name[0] === 'd' || owner(graph, placeId, name)?.kind === 'link'); return {id: key, number: parse(key).number, label, state: state(graph, placeId, key), partner: !other ? '' : other[0] === 'c' ? `Radio to ${farEnd(graph, placeId, find(graph.cables, parse(other).id))?.name ?? '?'}` : title(graph, other)}; };
         const rows = range(device.ports).map(number => { const key = `d${id}.${socket}.${number}`, port = row(key, `${word} ${number}`); return {...port, sub: device.kind === 'olt' ? people(graph, key) : device.kind === 'switch' ? port.partner : ''}; });
         const inputs = range(device.inputs ?? 0).map(number => { const input = row(`d${id}.in.${number}`, `Input ${number}`), list = vlans(device, number); return {...input, vlans: list, sub: list ? `VLAN ${list}` : input.partner || 'Not linked'}; });
         const spare = inputs.find(input => input.state === 'free');

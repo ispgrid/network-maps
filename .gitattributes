@@ -11,3 +11,5 @@ README.md export-ignore
 .github/workflows/browser-tests.yml export-ignore
 /.github export-ignore
 CONTRIBUTING.md export-ignore
+/art export-ignore
+*.png binary

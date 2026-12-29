@@ -206,7 +206,6 @@ test('names radio in a sentence', () => {
     assert.equal(Sockets.title(graph, 'd6.air'), 'Sector East');
     assert.equal(Sockets.title(graph, 'd6.in.1'), 'Sector East input');
     assert.equal(Sockets.cableName(graph, graph.cables.find(cable => cable.id === 7)), 'Radio to Demo Qasim');
-    assert.equal(group(graph, POP, 'd3').rows[3].sub, 'the radio link Demo POP to Tower Hill');
     assert.equal(group(graph, POP, 'links').rows[0].sub, 'Switch 1 port 4');
 });
 
@@ -217,4 +216,9 @@ test('counts the sectors that a radio link feeds when there are more than two', 
         graph.core_ends.push({ ...first, id: id + 1000, device_id: id });
     });
     assert.equal(group(graph, TOWER, 'links').rows[0].sub, 'Feeds 3 sectors');
+});
+
+test('names the far site on a switch port with a radio link', () => {
+    const rows = group(map([[POP, 'c5.1', 'd3.port.4']]), POP, 'd3').rows;
+    assert.equal(rows.find(row => row.id === 'd3.port.4').sub, 'Radio to Tower Hill');
 });

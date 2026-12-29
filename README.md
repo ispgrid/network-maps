@@ -1,10 +1,18 @@
 # Network Maps for ISPGrid
 
-Network Maps is an ISPGrid add-on for documenting fibre networks. The first release is planned to cover network equipment and cable routes, tracing customer fibre paths, and simulating cable cuts.
+Network Maps is an ISPGrid add-on for recording fibre and radio networks on a map, on a phone in the field or at a desk. It answers three questions: which way a customer is connected, who loses service when a cable is cut, and where to look when an OTDR shows a break.
+
+![A POP with fibre, LIU, OLT and switch, and the joints between them](art/pop.png)
+
+![A splitter box with its customers](art/splitter-box.png)
+
+![A tower with sectors, radio customers and a radio link](art/tower.png)
+
+The networks and people in the pictures are made up.
 
 ## Status
 
-The map and topology services are under development. Host integration, mobile workflows and release checks are not complete. There is no installable release yet.
+The map and its pages work and are tested, also with 2,000 customers. Checks on real phones and with real OTDR readings are still to be done. There is no installable release yet.
 
 ## Development
 

@@ -129,6 +129,9 @@ async function reload() {
     keepWhatExists();
 }
 
+/** An answer can name cables that someone else added since this map was read. */
+const catchUp = async cables => { if (cables.some(id => !cableOf(id))) await reload(); };
+
 let working = false, saved = false;
 /** The change is stored and only the new map did not arrive. Saving once more would store it twice, so the form goes. */
 function savedWithoutMap() {

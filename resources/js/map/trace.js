@@ -2,6 +2,7 @@
 function traceCustomer(place) {
     return attempt(async () => {
         const answer = await $wire.traceCustomer(Number(place.id));
+        await catchUp(answer.trace.hops.map(hop => hop.cable_id));
         if (ui.page) closePage();
         ui.trace = {...answer, place: Number(place.id)};
         ui.card = null;
