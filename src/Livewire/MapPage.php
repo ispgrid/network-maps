@@ -9,9 +9,11 @@ use Illuminate\Contracts\View\View;
 use Illuminate\Http\UploadedFile;
 use InvalidArgumentException;
 use Ispgrid\NetworkMaps\Abilities;
+use Ispgrid\NetworkMaps\Topology\BreakFinder;
 use Ispgrid\NetworkMaps\Topology\CableCutInService;
 use Ispgrid\NetworkMaps\Topology\CutSimulationService;
 use Ispgrid\NetworkMaps\Topology\DeviceService;
+use Ispgrid\NetworkMaps\Topology\Graph;
 use Ispgrid\NetworkMaps\Topology\JoinService;
 use Ispgrid\NetworkMaps\Topology\MapQuery;
 use Ispgrid\NetworkMaps\Topology\NetworkStore;
@@ -39,7 +41,7 @@ final class MapPage extends Component
     /** The scripts of the page, in the order they are put into it. The first two are plain rules that are tested on their own. */
     public const SCRIPTS = [
         'networks.js', 'sockets.js', 'map/state.js', 'map/draw.js', 'map/picker.js', 'map/card.js', 'map/trace.js',
-        'map/add.js', 'map/dialogs.js', 'map/notes.js', 'map/page.js', 'map/start.js',
+        'map/add.js', 'map/dialogs.js', 'map/notes.js', 'map/breaks.js', 'map/page.js', 'map/start.js',
     ];
 
     public function mount(): void
@@ -323,6 +325,18 @@ final class MapPage extends Component
         }
 
         return get_object_vars(app(CutSimulationService::class)->simulate($cableIds));
+    }
+
+    /**
+     * Where a reading of an OTDR ends up. It follows only what this person may see.
+     *
+     * @return array{result: mixed, error: ?string, stale: bool}
+     */
+    public function findBreak(int $placeId, int $cableId, int $core, float $metres): array
+    {
+        $graph = Graph::from($this->snapshot());
+
+        return $this->attempt(fn (): array => get_object_vars(app(BreakFinder::class)->find($graph, $placeId, $cableId, $core, $metres)));
     }
 
     /** @return list<array<string, mixed>> */

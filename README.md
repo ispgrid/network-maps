@@ -18,6 +18,8 @@ Tap a pin or a cable to open its card. The bar at the bottom adds equipment and 
 
 A POP holds OLTs, LIUs and switches, each with a rack label. A core goes to an LIU port and on to a PON, or straight to a PON. Switch ports go to the inputs of an OLT, and each input can carry its VLAN numbers. A customer's trace follows the recorded joints from the drop to the PON; where a joint is missing, it says where the path stops.
 
+With a reading from an OTDR, Breaks shows where to look: choose the place, the core and the metres, and the map marks the spot and the stretch around it. Readings are taken to be 3 to 8% off. Directions open Google Maps with the coordinates of the spot; nothing else is sent.
+
 Every place and cable can have a note and up to ten photos. The browser makes a photo smaller before it is sent, and leaves out the location that a phone hides in it. Photos open only for staff who may see the map, and photos of a customer or their drop only for staff who may see customers.
 
 ## Networks

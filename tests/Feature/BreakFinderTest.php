@@ -1,11 +1,22 @@
 <?php
 
+use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Auth\Access\Response;
+use Illuminate\Contracts\Auth\Access\Gate;
+use Illuminate\Contracts\Auth\Factory;
+use Illuminate\Foundation\Application;
+use Illuminate\Support\Facades\Facade;
+use Illuminate\Translation\ArrayLoader;
+use Illuminate\Translation\Translator;
+use Ispgrid\NetworkMaps\Livewire\MapPage;
 use Ispgrid\NetworkMaps\Topology\BreakFinder;
 use Ispgrid\NetworkMaps\Topology\BreakResult;
 use Ispgrid\NetworkMaps\Topology\Graph;
 use Ispgrid\NetworkMaps\Topology\JoinService;
+use Ispgrid\NetworkMaps\Topology\MapQuery;
 use Ispgrid\NetworkMaps\Topology\SplitterService;
 use Ispgrid\NetworkMaps\Topology\TopologyStore;
+use Ispgrid\NetworkMaps\Topology\TraceService;
 
 require_once __DIR__.'/../support.php';
 
@@ -109,6 +120,14 @@ it('counts coiled cable where it hangs', function () {
     expect(($this->find)(110)->spots[0])->toMatchArray(['near_place_id' => $this->poleA, 'near_metres' => 0.0]);
 });
 
+it('names the coils that it counted on the way', function () {
+    $coils = fn (float $metres): array => ($this->find)($metres)->spots[0]['coils'];
+
+    expect($coils(90))->toBe([])
+        ->and($coils(110))->toBe([])
+        ->and($coils(400))->toBe([['place_id' => $this->poleA, 'metres' => 20.0], ['place_id' => $this->first, 'metres' => 10.0]]);
+});
+
 it('spreads spare length without a place along the cable', function () {
     $end = ($this->place)('end', 'End', 100, []);
     $cable = ($this->cable)($this->pop, $end, ['slack_metres' => 20]);
@@ -206,3 +225,59 @@ it('refuses a reading that cannot be', function (float $metres) {
 it('refuses a core that does not end there', function (string $place, int $core) {
     expect(fn () => ($this->find)(50, $this->{$place}, core: $core))->toThrow(InvalidArgumentException::class, 'Choose a core that ends here.');
 })->with([['poleA', 1], ['second', 1], ['pop', 5], ['pop', 0]]);
+
+it('finds a break for view-only staff and names no hidden customer', function () {
+    ($this->split)();
+    $connection = $this->database->getConnection();
+    $app = new Application(dirname(__DIR__, 2));
+    $gate = new class
+    {
+        public bool $customers = false;
+
+        public function authorize(string $ability, mixed $arguments = []): Response
+        {
+            return $ability === 'view-network-maps' ? Response::allow() : throw new AuthorizationException;
+        }
+    };
+    $app->instance(Gate::class, $gate);
+    $app->instance('translator', new Translator(new ArrayLoader, 'en'));
+    $app->instance('auth', new class($gate) implements Factory
+    {
+        public function __construct(private object $gate) {}
+
+        public function guard($name = null)
+        {
+            return $this;
+        }
+
+        public function shouldUse($name): void {}
+
+        public function user(): object
+        {
+            return $this;
+        }
+
+        public function can(string $ability): bool
+        {
+            return $ability === 'view-customers' && $this->gate->customers;
+        }
+    });
+    $app->instance(MapQuery::class, new MapQuery($this->store, $connection, new TraceService($this->store)));
+    Application::setInstance($app);
+    Facade::clearResolvedInstances();
+    Facade::setFacadeApplication($app);
+    $page = new MapPage;
+
+    $answer = $page->findBreak($this->pop, $this->feeder, 1, 400);
+    expect($answer['error'])->toBeNull()
+        ->and($answer['result']['spots'][0]['cable_id'])->toBe($this->middle);
+
+    $behind = $page->findBreak($this->pop, $this->feeder, 1, 1060);
+    expect($behind['result']['spots'])->toBe([])
+        ->and($behind['result']['splitterId'])->toBe($this->one)
+        ->and(json_encode($behind))->not->toContain('customer_place_id');
+
+    $gate->customers = true;
+    expect($page->findBreak($this->pop, $this->feeder, 1, 1060)['result']['spots'])->toHaveCount(3)
+        ->and($page->findBreak($this->pop, $this->feeder, 1, 0)['error'])->toBe('Enter the distance in metres.');
+});

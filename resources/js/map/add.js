@@ -29,6 +29,7 @@ function drawSay() {
 }
 function sayMode(mode) {
     if (mode.type === 'cut') return ['Tap a cable to test a cut.'];
+    if (mode.type === 'measure') return [`Tap the place you measured from.${zoomedOut() && canSeeCustomers ? ' Zoom in to see customers.' : ''}`];
     if (mode.type === 'add') return [mode.account ? `Tap the map where ${mode.account.name} is.` : PLACE_TEXT[mode.kind]];
     if (!mode.from) return [zoomedOut() ? 'Tap where the cable starts. Zoom in to see poles and customers.' : 'Tap where the cable starts.'];
     const last = mode.points.at(-1), pole = last?.pole_id && placeOf(last.pole_id), undo = mode.points.length > 0 && button('Undo point', () => { mode.points.pop(); draw(); }, 'small');
@@ -41,8 +42,9 @@ function dropQuestion() { if (ui.form?.question) ui.form = null; }
 function tapMap(latlng) {
     dropQuestion();
     const {mode} = ui, spot = {latitude: Number(latlng.lat.toFixed(7)), longitude: Number(latlng.lng.toFixed(7))};
-    if (!mode) { if (ui.card || ui.trace) closeCard(); return; }
+    if (!mode) { if (ui.card || ui.trace || ui.found) closeCard(); return; }
     if (mode.type === 'add') return placeForm(spot);
+    if (mode.type === 'measure') return toast('Tap the place, not the map or a cable.');
     if (mode.type === 'draw' && !mode.from) return toast('Tap the equipment where the cable starts.');
     if (mode.type === 'draw' && !mode.to) { mode.points.push({...spot, loop_metres: 0}); draw(); }
     if (mode.type === 'route') addRoutePoint({...spot, loop_metres: 0});
@@ -62,7 +64,7 @@ function tapPlace(place) {
     // A pole under its equipment can carry the cable on, so it can be chosen while drawing.
     const spot = map.latLngToContainerPoint(point(place)), underneath = drawing && !(mode.type === 'draw' && !mode.from);
     const near = graph.places.filter(other => (shownPlaces.has(Number(other.id)) || (underneath && other.kind === 'pole')) && map.latLngToContainerPoint(point(other)).distanceTo(spot) <= 24);
-    const poles = near.filter(other => other.kind === 'pole'), pole = place.kind === 'pole' ? place : poles[0], choices = mode && mode.type !== 'draw' ? [pole].filter(Boolean) : near;
+    const poles = near.filter(other => other.kind === 'pole'), pole = place.kind === 'pole' ? place : poles[0], choices = mode?.type === 'measure' ? near.filter(canMeasure) : mode && mode.type !== 'draw' ? [pole].filter(Boolean) : near;
     if (mode?.to && mode.type === 'draw') return;
     if (mode?.type === 'route' && !pole) return tapMap({lat: Number(place.latitude), lng: Number(place.longitude)});
     if (choices.length < 2) return usePlace(choices[0] ?? place);
@@ -74,6 +76,7 @@ const cardTitleOnly = (title, close) => el('div', {class: 'nm-title'}, el('div',
 function usePlace(place) {
     const {mode} = ui, id = Number(place.id);
     if (!mode) return openCard({place: id});
+    if (mode.type === 'measure') return measureAt(place);
     if (mode.type === 'add') return placeForm({latitude: Number(place.latitude), longitude: Number(place.longitude)}, place.kind === 'pole' && ['closure', 'splitter'].includes(mode.kind) ? place : null);
     if (mode.type === 'route') return addRoutePoint({pole_id: id, loop_metres: 0});
     if (mode.to) return;
@@ -105,6 +108,7 @@ function startPlace(kind, account = null) {
     ui.mode = {type: 'add', kind, account};
     ui.card = null;
     ui.trace = null;
+    ui.found = null;
     ui.cuts = null;
     draw();
 }
@@ -167,6 +171,7 @@ function startDrawing(from = null, join = null) {
     ui.mode = {type: 'draw', from: from && Number(from.id), join, points: [], to: null};
     ui.card = null;
     ui.trace = null;
+    ui.found = null;
     ui.cuts = null;
     draw();
     if (from) map.setView(point(from), Math.max(map.getZoom(), 18), {animate: false});

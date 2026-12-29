@@ -114,7 +114,7 @@ final class BreakFinder
             if (! $spot && $metres <= $walk['end'] + self::CLOSE) {
                 $spot = ['cable_id' => $core->id, 'core' => $core->number, 'from_place_id' => $from, 'into_metres' => $metres - $start]
                     + $this->at($points, $metres) + $this->nearest($points, $metres)
-                    + ['port' => $port, 'customer_place_id' => $this->customer($graph, $cable)];
+                    + ['port' => $port, 'customer_place_id' => $this->customer($graph, $cable), 'coils' => $this->coils($walk['points'], $metres)];
             }
             if ($walk['end'] >= $metres + $wide) {
                 break;
@@ -225,6 +225,26 @@ final class BreakFinder
         }
 
         return $near;
+    }
+
+    /**
+     * The coiled cable that lies wholly before the reading, together for each place.
+     *
+     * @param  list<array<string, mixed>>  $points
+     * @return list<array{place_id: int, metres: float}>
+     */
+    private function coils(array $points, float $metres): array
+    {
+        $coils = [];
+        foreach ($points as $i => $point) {
+            $before = $points[$i - 1] ?? null;
+            // The metres start again at the same number where the next cable begins, so a joint is no coil.
+            if ($before && $point['place_id'] !== null && $point['place_id'] === $before['place_id'] && $point['at'] > $before['at'] && $point['at'] < $metres) {
+                $coils[$point['place_id']] = ($coils[$point['place_id']] ?? 0.0) + $point['at'] - $before['at'];
+            }
+        }
+
+        return array_map(fn (int $placeId): array => ['place_id' => $placeId, 'metres' => round($coils[$placeId], 1)], array_keys($coils));
     }
 
     /** @param array<string, mixed> $cable */

@@ -23,6 +23,7 @@ const about = place => KINDS[place.kind][0] + (place.mounted_on_id && placeOf(pl
 function openCard(card) {
     ui.card = card;
     ui.trace = null;
+    ui.found = null;
     ui.form = null;
     closeMore();
     draw();
@@ -30,6 +31,7 @@ function openCard(card) {
 function closeCard() {
     ui.card = null;
     ui.trace = null;
+    ui.found = null;
     ui.form = null;
     ui.mode = null;
     ui.cuts = null;
@@ -51,6 +53,7 @@ function placeMenu(place) {
     return () => [
         canEdit && ['edit', 'Rename or edit', () => placeDialog(place)],
         noteEntry({place: Number(place.id)}),
+        canMeasure(place) && ['find', 'Find a break from here', () => readingDialog({place: Number(place.id)})],
         canEdit && !pole && graph.networks.length > 1 && ['move', 'Move to another network', () => moveDialog(place)],
         pole && ['path', `Show ${pole.name}`, () => { closePage(); openCard({place: Number(pole.id)}); }],
         ...mountedOn(place).map(item => ['path', `Show ${item.name}`, () => openCard({place: Number(item.id)})]),
@@ -132,7 +135,7 @@ let shownCard = '';
 function drawCard() {
     drawSay();
     const {card, form} = ui, place = card?.place && placeOf(card.place), cable = card?.cable && cableOf(card.cable);
-    const [key, content] = form ? ['form', [form.box]] : ui.cuts?.cables.length ? ['cut', cutCard()] : ui.trace ? ['trace', traceCard()] : ui.mode ? ['', null] : place ? [`p${card.place}`, placeCard(place)] : cable ? [`k${card.cable}`, cableCard(cable)] : ['', null];
+    const [key, content] = form ? ['form', [form.box]] : ui.cuts?.cables.length ? ['cut', cutCard()] : ui.trace ? ['trace', traceCard()] : ui.found ? ['found', foundCard()] : ui.mode ? ['', null] : place ? [`p${card.place}`, placeCard(place)] : cable ? [`k${card.cable}`, cableCard(cable)] : ['', null];
     cardBox.hidden = !content;
     cardBox.classList.toggle('low', ['draw', 'route'].includes(ui.mode?.type));
     // A form that is already shown stays as it is, with the keyboard in it.

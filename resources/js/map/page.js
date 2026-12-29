@@ -8,6 +8,7 @@ function openPage(id) {
     clearMode();
     ui.cuts = null;
     ui.trace = null;
+    ui.found = null;
     ui.sel = null;
     ui.ask = false;
     ui.card = {place: Number(id)};

@@ -8,11 +8,11 @@ const DETAIL_ZOOM = 16;
 
 let graph = null, map = null;
 /**
- * What is open now. "card" is {place} or {cable}. "mode" is what taps on the map do: add, draw, route or cut.
+ * What is open now. "card" is {place} or {cable}. "mode" is what taps on the map do: add, draw, route, cut or measure.
  * "form" is a form on the card, kept as it is while the map is drawn again, so typed text stays. "memo" is the same for
  * the notes on a page.
  */
-const ui = {network: null, card: null, form: null, trace: null, cuts: null, mode: null, names: true, page: null, tab: 'work', memo: null, sel: null, ask: false, open: new Set()};
+const ui = {network: null, card: null, form: null, trace: null, found: null, cuts: null, mode: null, names: true, page: null, tab: 'work', memo: null, sel: null, ask: false, open: new Set()};
 
 const ICONS = {
     back: 'M10.5 19.5 3 12m0 0 7.5-7.5M3 12h18', x: 'M6 18 18 6M6 6l12 12', plus: 'M12 4.5v15m7.5-7.5h-15', more: 'M5 12h.01M12 12h.01M19 12h.01',
@@ -121,9 +121,9 @@ async function attempt(work, alert = null) {
         return true;
     } catch (error) {
         let text = 'This did not work. Check your connection and your permissions, then try again.';
-        if (error.refused) text = error.stale ? 'Not saved. Someone else changed this just now. The map shows the latest, so look again and repeat.' : `Not saved. ${error.message}`;
+        if (error.refused) text = error.plain ? error.message : error.stale ? 'Not saved. Someone else changed this just now. The map shows the latest, so look again and repeat.' : `Not saved. ${error.message}`;
         else console.error(error);
-        if (error.refused) try { await reload(); draw(); } catch (failed) { console.error(failed); }
+        if (error.refused && !error.plain) try { await reload(); draw(); } catch (failed) { console.error(failed); }
         if (alert) { alert.textContent = text; alert.hidden = false; alert.scrollIntoView({block: 'nearest'}); } else toast(text, {bad: true});
         return false;
     } finally {
@@ -159,6 +159,8 @@ function keepWhatExists() {
     }
     if (ui.card && !(ui.card.place ? placeOf(ui.card.place) : cableOf(ui.card.cable))) ui.card = null;
     if (ui.trace && !placeOf(ui.trace.place)) ui.trace = null;
+    // What was found stands on the record as it was then.
+    if (ui.found && ![...ui.found.spots.map(spot => cableOf(spot.cable_id) && placeOf(spot.from_place_id)), placeOf(ui.found.reading.place)].every(Boolean)) ui.found = null;
     if (ui.page && !placeOf(ui.page)) closePage();
     if (ui.cuts) ui.cuts.cables = ui.cuts.cables.filter(cableOf);
 }

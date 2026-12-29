@@ -21,9 +21,7 @@
             @can('edit-network-maps')
                 <button type="button" id="nm-add" class="key" data-icon="plus">{{ __('Add') }}</button>
             @endcan
-            @if ($canSeeCustomers)
-                <button type="button" id="nm-breaks" data-icon="cut">{{ __('Breaks') }}</button>
-            @endif
+            <button type="button" id="nm-breaks" data-icon="cut">{{ __('Breaks') }}</button>
             <button type="button" id="nm-names" aria-pressed="true">{{ __('Names') }}</button>
         </nav>
     </div>

@@ -104,6 +104,8 @@
 .nm-big{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
 .nm-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:46px;padding:0 16px;border:1px solid var(--nm-line);border-radius:11px;background:var(--nm-bg);font-weight:700}
 .nm-big .nm-btn{flex:1}
+/* The buttons of a long card stay in view. */
+.nm-card>.nm-big:last-child{position:sticky;bottom:-16px;z-index:2;margin:0 -16px -16px;padding:14px 16px 16px;background:var(--nm-bg)}
 .nm .nm-btn{color:var(--nm-text)}
 .nm .nm-btn.key{border-color:var(--nm-green);background:var(--nm-green);color:var(--nm-on-green)}
 .nm .nm-btn.red{border-color:var(--nm-bad);color:var(--nm-bad)}
@@ -203,6 +205,11 @@ form .nm-alert,.nm-tiles+.nm-alert{margin-top:12px}
 .nm-dialog p{margin-top:8px}
 .nm-tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:9px;margin-top:14px}
 .nm-tiles button{display:grid;justify-items:center;align-content:center;gap:5px;min-height:82px;padding:8px;border:1.5px solid var(--nm-line);border-radius:13px;background:none;font-size:17px;font-weight:800}
+.nm-tiles.two{grid-template-columns:repeat(2,1fr)}
+.nm-cores{display:grid;gap:5px;margin-top:6px;color:var(--nm-text)}
+.nm-dialog .nm-sock{min-height:46px;margin:0}
+.nm-spot{display:grid;place-items:center;width:30px;height:30px;flex:none;border:3px solid #fff;border-radius:50%;background:#dc2626;color:#fff;font-size:14px;font-weight:800;box-shadow:0 1px 4px #0008}
+.nm-spot .nm-i{width:16px;height:16px;stroke-width:3.4}
 .nm-tiles small{color:var(--nm-muted);font-weight:600;line-height:1.2}
 .nm-tiles button:hover,.nm-tiles [aria-pressed=true]{border-color:var(--nm-green);background:var(--nm-mint);color:var(--nm-mint-text)}
 .nm-tiles button:hover small,.nm-tiles [aria-pressed=true] small{color:inherit}

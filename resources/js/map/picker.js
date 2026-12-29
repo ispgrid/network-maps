@@ -37,6 +37,7 @@ function openNetwork(id, {fit = true} = {}) {
     ui.network = id === null ? null : Number(id);
     ui.card = null;
     ui.trace = null;
+    ui.found = null;
     closeMenus();
     rememberNetwork();
     draw();

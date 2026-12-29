@@ -12,7 +12,7 @@ function leavePage() {
 function startPage() {
     root.querySelectorAll('[data-icon]').forEach(item => item.prepend(icon(item.dataset.icon)));
     root.querySelector('#nm-add')?.addEventListener('click', addDialog);
-    root.querySelector('#nm-breaks')?.addEventListener('click', () => ui.mode?.type === 'cut' ? closeCard() : startCuts());
+    root.querySelector('#nm-breaks')?.addEventListener('click', breaksDialog);
     root.querySelector('#nm-names').addEventListener('click', () => { ui.names = !ui.names; draw(); });
     // A tap beside the window closes it.
     dialogBox.addEventListener('click', event => { if (event.target === dialogBox) closeDialog(); });
@@ -26,7 +26,7 @@ function startPage() {
         if (ui.sel) return choose(null);
         if (ui.page) return goBack();
         if (ui.mode) return stopMode();
-        if (ui.card || ui.trace) closeCard();
+        if (ui.card || ui.trace || ui.found) closeCard();
     });
     let phone = isPhone();
     const width = new ResizeObserver(() => {

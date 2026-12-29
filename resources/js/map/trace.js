@@ -5,6 +5,7 @@ function traceCustomer(place) {
         if (ui.page) closePage();
         ui.trace = {...answer, place: Number(place.id)};
         ui.card = null;
+        ui.found = null;
         ui.cuts = null;
         ui.mode = null;
         draw();
@@ -46,6 +47,7 @@ function startCuts() {
     ui.cuts = {cables: [], affected: [], unknown: []};
     ui.card = null;
     ui.trace = null;
+    ui.found = null;
     draw();
 }
 function testCut(cable) { startCuts(); return setCuts([Number(cable.id)]); }
