@@ -85,7 +85,8 @@
 .nm-dock .key{background:#22c55e;color:#0b2413}
 .nm-dock .on,.nm-dock [aria-pressed=true]{background:#fff;color:#18181b}
 
-.nm-card{position:absolute;z-index:4;right:14px;top:14px;width:370px;max-height:calc(100% - 28px);overflow:auto;padding:16px;border:1px solid var(--nm-line);border-radius:16px;background:var(--nm-bg);box-shadow:0 10px 34px var(--nm-shade);overflow-wrap:anywhere}
+/* Not fully solid: behind a solid card a browser can skip the map, and leaves a hole in the streets when the card gets smaller. */
+.nm-card{position:absolute;z-index:4;right:14px;top:14px;width:370px;opacity:.999;max-height:calc(100% - 28px);overflow:auto;padding:16px;border:1px solid var(--nm-line);border-radius:16px;background:var(--nm-bg);box-shadow:0 10px 34px var(--nm-shade);overflow-wrap:anywhere}
 .nm-title{display:flex;align-items:center;gap:10px}
 .nm-title>div:not(.nm-more){flex:1;min-width:0}
 .nm-title h2{font-size:20px;font-weight:800;line-height:1.2;overflow-wrap:anywhere}
