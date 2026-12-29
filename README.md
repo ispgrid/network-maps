@@ -12,7 +12,33 @@ The networks and people in the pictures are made up.
 
 ## Status
 
-The map and its pages work and are tested, also with 2,000 customers. Checks on real phones and with real OTDR readings are still to be done. There is no installable release yet.
+There is no release yet, so the install command below does not work until the first one is listed. The map and its pages are tested with a clean install of ISPGrid v0.1.39 on MariaDB, and with 2,000 customers. Checks on real phones outdoors and with real OTDR readings are still to be done. The map is in English only.
+
+## Install
+
+You need a server with ISPGrid v0.1.39 or newer. Older versions are not tested. On the server:
+
+```sh
+sudo ispgrid addon add ispgrid/network-maps
+```
+
+The panel is in maintenance for a minute or two; customers stay online. Then:
+
+1. Open **System, Roles** and tick **View network maps** or **Edit network maps** for your staff. Names and places of customers also need the permission to view customers.
+2. Open **Add-ons, Network Maps**. The map starts with one empty network.
+3. Tap **Add**, choose POP and tap the map where it stands. Add poles, closures and splitter boxes the same way, draw the cables between them, then open a closure, box or POP to join the cores.
+
+The panel's own server sends the map code. Only the background map comes from outside: the browsers of your staff load it from [OpenFreeMap](https://openfreemap.org), which sees which area they look at. It is a free service without a guarantee. To use another provider, see the settings under [Development](#development).
+
+### Update, back up and remove
+
+```sh
+sudo ispgrid addon update                                      # the newest version
+sudo ispgrid addon remove ispgrid/network-maps                 # keeps the map for when you install it again
+sudo ispgrid addon remove ispgrid/network-maps --delete-data   # deletes the photos, and the map when you install it again
+```
+
+ISPGrid's nightly backup holds the map and its photos (`radius-*.sql.gz` and `files-network-maps-*.tgz`), and restoring them is part of ISPGrid's own restore steps. After `--delete-data` the map tables stay in the database, unused, until the add-on is installed again; it then clears them and starts fresh.
 
 ## Development
 
