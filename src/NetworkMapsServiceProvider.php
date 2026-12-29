@@ -18,6 +18,7 @@ use Ispgrid\NetworkMaps\Topology\MapQuery;
 use Ispgrid\NetworkMaps\Topology\NetworkStore;
 use Ispgrid\NetworkMaps\Topology\SplitterService;
 use Ispgrid\NetworkMaps\Topology\TopologyStore;
+use Ispgrid\NetworkMaps\Topology\TraceService;
 use Livewire\Livewire;
 
 class NetworkMapsServiceProvider extends ServiceProvider
@@ -27,7 +28,7 @@ class NetworkMapsServiceProvider extends ServiceProvider
         $this->mergeConfigFrom(__DIR__.'/../config/network-maps.php', 'network-maps');
         $this->app->bind(TopologyStore::class, fn ($app): TopologyStore => new TopologyStore($app['db']->connection()));
         $this->app->bind(NetworkStore::class, fn ($app): NetworkStore => new NetworkStore($app['db']->connection()));
-        $this->app->bind(MapQuery::class, fn ($app): MapQuery => new MapQuery($app->make(TopologyStore::class), $app['db']->connection()));
+        $this->app->bind(MapQuery::class, fn ($app): MapQuery => new MapQuery($app->make(TopologyStore::class), $app['db']->connection(), $app->make(TraceService::class)));
         $this->app->bind(JoinService::class, fn ($app): JoinService => new JoinService($app['db']->connection()));
         $this->app->bind(DeviceService::class, fn ($app): DeviceService => new DeviceService($app['db']->connection()));
         $this->app->bind(SplitterService::class, fn ($app): SplitterService => new SplitterService($app['db']->connection()));

@@ -15,6 +15,7 @@ use Ispgrid\NetworkMaps\Topology\NetworkStore;
 use Ispgrid\NetworkMaps\Topology\SplitterService;
 use Ispgrid\NetworkMaps\Topology\StaleTopology;
 use Ispgrid\NetworkMaps\Topology\TopologyStore;
+use Ispgrid\NetworkMaps\Topology\TraceService;
 
 require_once __DIR__.'/../support.php';
 
@@ -129,7 +130,7 @@ it('hides customers without customer permission and projects only safe fields wh
     $customer = $this->store->savePlace(['network_id' => 1, 'kind' => 'customer', 'name' => 'Old name', 'latitude' => 25, 'longitude' => 81, 'account_id' => 1]);
     $pop = $this->store->savePlace(['network_id' => 1, 'kind' => 'pop', 'name' => 'POP', 'latitude' => 25.1, 'longitude' => 81.1]);
     $this->store->saveCable(['kind' => 'drop', 'name' => 'Drop', 'from_place_id' => $pop['id'], 'to_place_id' => $customer['id'], 'cores' => 2]);
-    $query = new MapQuery($this->store, $this->database->getConnection());
+    $query = new MapQuery($this->store, $this->database->getConnection(), new TraceService($this->store));
 
     expect($query->snapshot(false)['places'])->toHaveCount(1)
         ->and($query->snapshot(false)['cables'])->toBe([]);
@@ -351,7 +352,7 @@ it('protects customers the editor may not see when networks change', function ()
     expect((int) $this->database->table('network_map_places')->where('id', $customer['id'])->value('network_id'))->toBe($south);
 
     expect($component->deleteNetwork($south, 1)['error'])->toBe('Move or delete everything in this network first.');
-    $seen = (new MapQuery($this->store, $this->database->getConnection()))->snapshot(false);
+    $seen = (new MapQuery($this->store, $this->database->getConnection(), new TraceService($this->store)))->snapshot(false);
     expect(array_column($seen['networks'], 'name'))->toBe(['Main network', 'South'])->and($seen['places'])->toBe([]);
 
     expect($component->createNetwork('East')['result']['name'])->toBe('East')

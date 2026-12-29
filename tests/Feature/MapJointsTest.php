@@ -1,0 +1,97 @@
+<?php
+
+use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Auth\Access\Response;
+use Illuminate\Contracts\Auth\Access\Gate;
+use Illuminate\Foundation\Application;
+use Illuminate\Translation\ArrayLoader;
+use Illuminate\Translation\Translator;
+use Ispgrid\NetworkMaps\Livewire\MapPage;
+use Ispgrid\NetworkMaps\Topology\DeviceService;
+use Ispgrid\NetworkMaps\Topology\JoinService;
+use Ispgrid\NetworkMaps\Topology\MapQuery;
+use Ispgrid\NetworkMaps\Topology\SplitterService;
+use Ispgrid\NetworkMaps\Topology\TopologyStore;
+use Ispgrid\NetworkMaps\Topology\TraceService;
+
+require_once __DIR__.'/../support.php';
+
+beforeEach(function () {
+    $this->database = mapDatabase();
+    fillFromFixture($this->database);
+    $connection = $this->database->getConnection();
+    $joins = new JoinService($connection);
+    $joins->join(3, [['c4.1', 's3.1'], ['c3.1', 's3.in']], 1);
+    $joins->join(2, [['c3.1', 'c1.1']], 1);
+    $this->store = new TopologyStore($connection);
+    $this->query = new MapQuery($this->store, $connection, new TraceService($this->store));
+
+    $this->gate = new class
+    {
+        /** @var list<string> */
+        public array $denied = [];
+
+        public function authorize(string $ability, mixed $arguments = []): Response
+        {
+            return in_array($ability, $this->denied, true) ? throw new AuthorizationException : Response::allow();
+        }
+    };
+    $app = new Application(dirname(__DIR__, 2));
+    $app->instance('db', $this->database->getDatabaseManager());
+    $app->instance('translator', new Translator(new ArrayLoader, 'en'));
+    foreach ([JoinService::class => $joins, DeviceService::class => new DeviceService($connection), SplitterService::class => new SplitterService($connection), Gate::class => $this->gate] as $name => $instance) {
+        $app->instance($name, $instance);
+    }
+    Application::setInstance($app);
+    $this->page = new MapPage;
+});
+
+it('joins and takes apart from the page, and returns the reason when a joint is refused', function () {
+    expect($this->page->join(2, [['c1.2', 'c3.2']], 2))->toBe(['result' => null, 'error' => null, 'stale' => false])
+        ->and($this->page->join(2, [['c1.2', 'c3.4']], 3)['error'])->toBe('That port or core is already connected.')
+        ->and($this->page->join(2, [['c1.5', 'c3.5']], 2))->toBe(['result' => null, 'error' => 'Someone else changed this. Look again and repeat.', 'stale' => true])
+        ->and($this->page->join(2, [['nonsense', 7]], 3)['error'])->toBe('Choose something to join.')
+        ->and($this->page->join(2, ['c1.5'], 3)['error'])->toBe('Choose something to join.')
+        ->and($this->page->disconnect(2, [['c3.2', 'c1.2']], 3)['error'])->toBeNull()
+        ->and($this->page->matchCores(2, 1, 3, 4)['result']['added'])->toBe(5)
+        ->and($this->page->swapPorts(3, 's3.1', 's3.4', 2)['error'])->toBeNull();
+    expect(mapJoints($this->database))->toContain('c4.1 s3.4');
+});
+
+it('changes equipment from the page', function () {
+    $saved = $this->page->saveDevice(1, ['kind' => 'liu', 'name' => 'LIU 3', 'ports' => 24], null, 1);
+    expect($saved['result']['name'])->toBe('LIU 3')
+        ->and($this->page->saveVlans(1, 2, 2, '300', 2)['error'])->toBeNull()
+        ->and($this->page->removeDevice(1, (int) $saved['result']['id'], 3)['error'])->toBeNull()
+        ->and($this->page->removeDevice(1, 1, 4)['error'])->toBe('Take its joints off first.');
+    $splitter = $this->page->addSplitter(3, 4, 2)['result'];
+    expect($this->page->removeSplitter(3, $splitter, 3)['error'])->toBeNull();
+});
+
+it('needs customer permission to touch a socket that holds a customer drop', function () {
+    $this->gate->denied = ['view-customers'];
+    $before = mapJoints($this->database);
+
+    expect(fn () => $this->page->disconnect(3, [['c4.1', 's3.1']], 2))->toThrow(AuthorizationException::class)
+        ->and(fn () => $this->page->disconnect(3, [['s3.1', 's3.1']], 2))->toThrow(AuthorizationException::class)
+        ->and(fn () => $this->page->swapPorts(3, 's3.1', 's3.2', 2))->toThrow(AuthorizationException::class)
+        ->and(fn () => $this->page->join(3, [['c4.1', 'c3.2']], 2))->toThrow(AuthorizationException::class)
+        ->and(fn () => $this->page->matchCores(3, 3, 4, 2))->toThrow(AuthorizationException::class);
+    expect(mapJoints($this->database))->toBe($before)
+        ->and($this->page->join(3, [['c3.2', 's3.2']], 2)['error'])->toBeNull();
+});
+
+it('marks a hidden customer\'s port as busy without naming anyone', function () {
+    $seen = $this->query->snapshot(false);
+
+    expect($seen['busy'])->toBe(['s3.1'])->and($seen['customers_on'])->toBeNull()
+        ->and($seen['devices'])->toHaveCount(5)
+        ->and(json_encode($seen))->not->toContain('Asha')->not->toContain('"account_id":1')->not->toContain('"cable_id":4');
+});
+
+it('gives counts only to staff who may see customers', function () {
+    $seen = $this->query->snapshot(true);
+
+    expect($seen['busy'])->toBe([])
+        ->and($seen['customers_on'])->toMatchArray(['c1.1' => 1, 's3.1' => 1, 's3.in' => 1, 'd1.port.1' => 1, 'd2.pon.1' => 1, 'd2.in.1' => 1, 'd3.port.1' => 1, 'k1' => 1]);
+});
