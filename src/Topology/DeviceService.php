@@ -3,6 +3,7 @@
 namespace Ispgrid\NetworkMaps\Topology;
 
 use Illuminate\Database\ConnectionInterface;
+use Illuminate\Database\UniqueConstraintViolationException;
 use InvalidArgumentException;
 
 /** The equipment in a POP: LIU, OLT and switch. And the sectors of a tower. */
@@ -44,7 +45,8 @@ final class DeviceService
             throw new InvalidArgumentException('Enter a name of up to 120 characters and a rack of up to 60.');
         }
 
-        return $this->database->transaction(function () use ($placeId, $id, $revision, $kind, $name, $rack, $ports, $inputs, $sector): array {
+        $taken = new InvalidArgumentException(__('Something here is already called :name.', ['name' => $name]));
+        $change = function () use ($placeId, $id, $revision, $kind, $name, $rack, $ports, $inputs, $sector, $taken): array {
             if ($this->lockPlace($placeId, $revision)->kind !== ($sector ? 'tower' : 'pop')) {
                 throw new InvalidArgumentException($sector ? 'Sectors belong on a tower.' : 'Equipment belongs in a POP.');
             }
@@ -58,7 +60,7 @@ final class DeviceService
             }
             foreach ($this->database->table('network_map_devices')->where('place_id', $placeId)->pluck('name', 'id') as $otherId => $other) {
                 if ($otherId !== $id && mb_strtolower($other) === mb_strtolower($name)) {
-                    throw new InvalidArgumentException(__('Something here is already called :name.', ['name' => $name]));
+                    throw $taken;
                 }
             }
             $values = ['name' => $name, 'rack' => $rack === '' ? null : $rack, 'ports' => $ports, 'inputs' => $inputs, 'updated_at' => date('Y-m-d H:i:s')];
@@ -83,7 +85,13 @@ final class DeviceService
             $this->advance($placeId);
 
             return (array) $this->database->table('network_map_devices')->where('id', $id)->first();
-        });
+        };
+        try {
+            return $this->database->transaction($change);
+        } catch (UniqueConstraintViolationException) {
+            // MySQL and MariaDB also treat names such as "Jose" and "José" as the same.
+            throw $taken;
+        }
     }
 
     /** @return array{direction: int, width: int, band: string} where a sector faces, in degrees from the north, how wide, and its band */

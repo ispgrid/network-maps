@@ -81,3 +81,14 @@ it('refuses changes when someone else changed the place', function () {
         ->and(fn () => $this->devices->remove(1, 4, 7))->toThrow(StaleTopology::class)
         ->and(fn () => $this->devices->saveVlans(1, 2, 1, '5', 7))->toThrow(StaleTopology::class);
 });
+
+it('says so when only the database sees two names as the same', function () {
+    // MySQL and MariaDB read "Jose" and "José" as one name. Here an index on the first three letters stands in for that.
+    $this->database->getConnection()->statement('create unique index same_name on network_map_devices (place_id, substr(name, 1, 3)) where name like \'Jos%\'');
+    $liu = ['kind' => 'liu', 'ports' => 12];
+    $saved = $this->devices->save(1, $liu + ['name' => 'Jose'], null, 1);
+
+    expect(fn () => $this->devices->save(1, $liu + ['name' => 'José'], null, 2))->toThrow(InvalidArgumentException::class, 'Something here is already called José.')
+        ->and((int) $this->database->table('network_map_places')->where('id', 1)->value('revision'))->toBe(2)
+        ->and($this->database->table('network_map_devices')->where('name', 'José')->exists())->toBeFalse();
+});
