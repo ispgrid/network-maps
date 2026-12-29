@@ -3,7 +3,7 @@ const layers = {areas: null, sectors: null, cables: null, places: null, labels: 
 const LINES = {feeder: '#2563eb', distribution: '#ea850c', drop: '#0d9488'};
 const PINS = {pop: 'POP', closure: 'JC', splitter: 'FDB', chamber: 'CH', building: '', tower: ''};
 const isDark = () => document.documentElement.classList.contains('dark');
-let shownPlaces = new Set(), drawnZoom = '';
+let shownPlaces = new Set(), drawnZoom = '', drawnArea = null;
 
 /** Zoomed out, the Full network leaves out customers, drops, poles and chambers. */
 const zoomedOut = () => ui.network === null && map.getZoom() < DETAIL_ZOOM;
@@ -26,6 +26,8 @@ function drawMap() {
     Object.values(layers).forEach(layer => layer.clearLayers());
     shownPlaces = new Set();
     drawnZoom = zoomLook();
+    // Only what is on the screen or close to it. The rest follows when the map moves.
+    drawnArea = map.getBounds().pad(.6);
     const traced = new Set((ui.trace?.trace.hops ?? []).map(hop => Number(hop.cable_id))), cut = new Set(ui.cuts?.cables ?? []);
     const affected = new Set((ui.cuts?.affected ?? []).map(Number)), unknown = new Set((ui.cuts?.unknown ?? []).map(Number));
     const view = NetworkView.shown(graph, ui.network, [...traced]), far = zoomedOut(), kept = new Set([...affected, ...unknown, Number(ui.card?.place), ...(ui.found ? [ui.found.reading.place, ...ui.found.spots.flatMap(spot => [spot.from_place_id, spot.near_place_id, spot.customer_place_id])] : []).map(Number)]);
@@ -46,6 +48,7 @@ function drawCable(cable, {view, far, kept, traced, cut, dimmed}) {
     const drop = cable.kind === 'drop' || isLine(cable), radio = isRadio(cable);
     if (far && drop && !cut && !traced && ![cable.from_place_id, cable.to_place_id].some(end => kept.has(Number(end)))) return;
     const points = cablePoints(cable), [from, to] = [cable.from_place_id, cable.to_place_id].map(placeOf);
+    if (points.length && !drawnArea.intersects(L.latLngBounds(points))) return;
     // A drop inside a building has nothing to show on the map.
     if (points.length < 2 || (from.mounted_on_id && from.mounted_on_id === to.mounted_on_id && isInside(from))) return;
     if (chosen) L.polyline(points, {color: '#22c55e', weight: 15, opacity: .55, interactive: false}).addTo(layers.cables);
@@ -64,7 +67,7 @@ const label = (spot, text, look) => L.marker(spot, {interactive: false, keyboard
 
 function drawPlace(place, {view, far, kept, mark, affected}) {
     const id = Number(place.id), {kind} = place, faded = view.fadedPlaces.has(id), big = kind in PINS, zoom = map.getZoom();
-    if (isInside(place) || (!faded && !view.places.has(id))) return;
+    if (isInside(place) || (!faded && !view.places.has(id)) || !drawnArea.contains(point(place))) return;
     if (far && ['customer', 'pole', 'chamber'].includes(kind) && !kept.has(id)) return;
     // A pole or chamber with equipment is under it. Drawing a cable still finds it.
     if (isHolder(place) && mountedOn(place).length && !kept.has(id)) return;
@@ -172,6 +175,7 @@ function startMap() {
         unavailable();
     }
     map.on('click', event => tapMap(event.latlng));
-    map.on('zoomend', () => { if (graph && zoomLook() !== drawnZoom) drawMap(); else if (graph) drawNetworks(); });
-    map.on('moveend', () => { if (graph && ui.network === null) drawNetworks(); });
+    const enough = () => zoomLook() === drawnZoom && drawnArea?.contains(map.getBounds());
+    map.on('zoomend', () => { if (graph && !enough()) drawMap(); else if (graph) drawNetworks(); });
+    map.on('moveend', () => { if (graph && !enough()) drawMap(); else if (graph && ui.network === null) drawNetworks(); });
 }

@@ -8,7 +8,13 @@ const Sockets = (() => {
         return {type, id: Number(item), name: type === 'c' ? 'core' : name ?? 'port', number: number ? Number(number) : null};
     };
     const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
-    const find = (items, id) => items.find(item => Number(item.id) === Number(id));
+    const lists = new WeakMap();
+    /** A row by its id. Pages of a big network ask thousands of times, so each list is put in order once. */
+    function find(items, id) {
+        let list = lists.get(items);
+        if (list?.length !== items?.length) lists.set(items, list = {length: items.length, rows: new Map(items.map(item => [Number(item.id), item]))});
+        return list?.rows.get(Number(id));
+    }
     const range = count => Array.from({length: Number(count)}, (_, index) => index + 1);
 
     const read = new WeakMap();
