@@ -6,7 +6,8 @@ final class PowerBudget
 {
     public function estimate(TraceResult $trace): ?PowerEstimate
     {
-        if ($trace->status !== 'complete') {
+        // A path that does not end at a PON is a radio path, for which this sum says nothing.
+        if ($trace->status !== 'complete' || Socket::parse((string) $trace->end)->name !== 'pon') {
             return null;
         }
         $losses = [2 => 3.7, 4 => 7.3, 8 => 10.5, 16 => 13.7, 32 => 17.1, 64 => 20.5];

@@ -80,6 +80,7 @@ function fillFromFixture(Capsule $database): array
 {
     $fixture = json_decode(file_get_contents(__DIR__.'/fixtures/joins.json'), true, flags: JSON_THROW_ON_ERROR);
     $database->table('accounts')->insert(['id' => 1, 'fullname' => 'Demo Asha', 'username' => 'demo.asha']);
+    $database->table('accounts')->insert(['id' => 2, 'fullname' => 'Demo Qasim', 'username' => 'demo.qasim']);
     foreach (['places', 'cables', 'devices', 'connections', 'core_ends'] as $table) {
         foreach ($fixture['graph'][$table] as $row) {
             $database->table("network_map_{$table}")->insert($row);

@@ -34,6 +34,9 @@ final class BreakFinder
         if (! $cable || ! in_array($placeId, [(int) $cable['from_place_id'], (int) $cable['to_place_id']], true) || $core < 1 || $core > (int) $cable['cores']) {
             throw new InvalidArgumentException('Choose a core that ends here.');
         }
+        if ($cable['kind'] === 'radio') {
+            throw new InvalidArgumentException('An OTDR only measures fibre. This is a radio link.');
+        }
         $near = max(5, (int) round($metres * self::NEAR));
         $wide = max(10, (int) round($metres * self::WIDE));
 

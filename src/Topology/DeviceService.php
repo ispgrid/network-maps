@@ -5,7 +5,7 @@ namespace Ispgrid\NetworkMaps\Topology;
 use Illuminate\Database\ConnectionInterface;
 use InvalidArgumentException;
 
-/** The equipment in a POP: LIU, OLT and switch. */
+/** The equipment in a POP: LIU, OLT and switch. And the sectors of a tower. */
 final class DeviceService
 {
     use ChangesPlaces;
@@ -13,6 +13,11 @@ final class DeviceService
     private const PORTS = ['liu' => [6, 12, 24, 48, 96], 'olt' => [4, 8, 16], 'switch' => [8, 16, 24, 48]];
 
     private const INPUTS = [1, 2, 4, 8];
+
+    private const WIDTHS = [60, 90, 120, 360];
+
+    /** In GHz. */
+    private const BANDS = ['2.4', '5', '6', '60'];
 
     public function __construct(private readonly ConnectionInterface $database) {}
 
@@ -25,24 +30,29 @@ final class DeviceService
         $kind = (string) ($input['kind'] ?? '');
         $name = trim((string) ($input['name'] ?? ''));
         $rack = trim((string) ($input['rack'] ?? ''));
-        $ports = filter_var($input['ports'] ?? null, FILTER_VALIDATE_INT);
-        $inputs = $kind === 'olt' ? filter_var($input['inputs'] ?? 4, FILTER_VALIDATE_INT) : 0;
-        if (! isset(self::PORTS[$kind])) {
+        $sector = $kind === 'sector' ? $this->sector($input) : null;
+        $ports = $sector ? 0 : filter_var($input['ports'] ?? null, FILTER_VALIDATE_INT);
+        $inputs = match ($kind) {
+            'olt' => filter_var($input['inputs'] ?? 4, FILTER_VALIDATE_INT),
+            'sector' => 1,
+            default => 0,
+        };
+        if (! $sector && ! isset(self::PORTS[$kind])) {
             throw new InvalidArgumentException('Choose an LIU, an OLT or a switch.');
         }
         if ($name === '' || mb_strlen($name) > 120 || mb_strlen($rack) > 60) {
             throw new InvalidArgumentException('Enter a name of up to 120 characters and a rack of up to 60.');
         }
 
-        return $this->database->transaction(function () use ($placeId, $id, $revision, $kind, $name, $rack, $ports, $inputs): array {
-            if ($this->lockPlace($placeId, $revision)->kind !== 'pop') {
-                throw new InvalidArgumentException('Equipment belongs in a POP.');
+        return $this->database->transaction(function () use ($placeId, $id, $revision, $kind, $name, $rack, $ports, $inputs, $sector): array {
+            if ($this->lockPlace($placeId, $revision)->kind !== ($sector ? 'tower' : 'pop')) {
+                throw new InvalidArgumentException($sector ? 'Sectors belong on a tower.' : 'Equipment belongs in a POP.');
             }
             $current = $id === null ? null : $this->device($placeId, $id);
             if ($current && $current->kind !== $kind) {
                 throw new InvalidArgumentException('Equipment type cannot be changed.');
             }
-            if ((! in_array($ports, self::PORTS[$kind], true) && (! $current || $ports !== (int) $current->ports))
+            if ((! $sector && ! in_array($ports, self::PORTS[$kind], true) && (! $current || $ports !== (int) $current->ports))
                 || ($kind === 'olt' && ! in_array($inputs, self::INPUTS, true) && (! $current || $inputs !== (int) $current->inputs))) {
                 throw new InvalidArgumentException('Choose one of the sizes.');
             }
@@ -52,6 +62,9 @@ final class DeviceService
                 }
             }
             $values = ['name' => $name, 'rack' => $rack === '' ? null : $rack, 'ports' => $ports, 'inputs' => $inputs, 'updated_at' => date('Y-m-d H:i:s')];
+            if ($sector) {
+                $values['settings'] = json_encode($sector, JSON_THROW_ON_ERROR);
+            }
             if ($current) {
                 foreach (['in' => [$inputs, 'Input :number is in use.'], 'port' => [$ports, 'Port :number is in use.'], 'pon' => [$ports, 'PON :number is in use.'],
                     'back' => [$ports, 'Port :number is in use.'], 'front' => [$ports, 'Port :number is in use.']] as $socket => [$limit, $message]) {
@@ -71,6 +84,19 @@ final class DeviceService
 
             return (array) $this->database->table('network_map_devices')->where('id', $id)->first();
         });
+    }
+
+    /** @return array{direction: int, width: int, band: string} where a sector faces, in degrees from the north, how wide, and its band */
+    private function sector(array $input): array
+    {
+        $direction = filter_var($input['direction'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0, 'max_range' => 359]]);
+        $width = filter_var($input['width'] ?? null, FILTER_VALIDATE_INT);
+        $band = is_scalar($input['band'] ?? null) ? (string) $input['band'] : '';
+        if ($direction === false || ! in_array($width, self::WIDTHS, true) || ! in_array($band, self::BANDS, true)) {
+            throw new InvalidArgumentException('Choose a direction, a width and a band.');
+        }
+
+        return ['direction' => $direction, 'width' => $width, 'band' => $band];
     }
 
     public function remove(int $placeId, int $id, int $revision): void

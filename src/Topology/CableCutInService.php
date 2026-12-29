@@ -19,7 +19,7 @@ final class CableCutInService
         return $this->database->transaction(function () use ($cableId, $closureId, $firstName, $secondName, $cableRevision, $closureRevision): array {
             $closure = $this->database->table('network_map_places')->where('id', $closureId)->lockForUpdate()->first();
             $cable = $this->database->table('network_map_cables')->where('id', $cableId)->lockForUpdate()->first();
-            if (! $closure || $closure->kind !== 'closure' || ! $cable || $cable->kind === 'drop') {
+            if (! $closure || $closure->kind !== 'closure' || ! $cable || in_array($cable->kind, ['drop', 'radio'], true)) {
                 throw new InvalidArgumentException('Choose a passing feeder or distribution fibre and a closure.');
             }
             if ((int) $closure->revision !== $closureRevision || (int) $cable->revision !== $cableRevision) {

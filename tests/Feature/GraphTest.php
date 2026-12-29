@@ -76,14 +76,14 @@ it('passes a splitter that feeds another splitter, and a joint inside a POP', fu
 it('stops with a reason when joints go round in a circle', function () {
     ($this->off)(2, 'c1.1', 'c3.1');
     $this->database->table('network_map_places')->where('id', 6)->update(['name' => 'JC-02']);
-    foreach ([[7, 2, 6], [8, 6, 2]] as [$id, $from, $to]) {
+    foreach ([[17, 2, 6], [18, 6, 2]] as [$id, $from, $to]) {
         $this->database->table('network_map_cables')->insert(['id' => $id, 'kind' => 'feeder', 'name' => "Ring {$id}", 'from_place_id' => $from, 'to_place_id' => $to, 'cores' => 2]);
     }
-    ($this->join)(2, 'c3.1', 'c7.1');
-    ($this->join)(6, 'c7.1', 'c8.1');
+    ($this->join)(2, 'c3.1', 'c17.1');
+    ($this->join)(6, 'c17.1', 'c18.1');
     // The database allows one joint on a core, so a circle can only come from a damaged record.
     $graph = $this->store->snapshot();
-    foreach ([[90, 8], [91, 7]] as [$end, $cable]) {
+    foreach ([[90, 18], [91, 17]] as [$end, $cable]) {
         $graph['core_ends'][] = ['id' => $end, 'connection_id' => 99, 'place_id' => 2, 'cable_id' => $cable, 'core_number' => 1, 'role' => null, 'port_number' => null, 'device_id' => null, 'socket' => null, 'socket_number' => null, 'splitter_id' => null];
     }
     $graph['connections'][] = ['id' => 99, 'place_id' => 2, 'kind' => 'splice', 'ratio' => null];
@@ -95,7 +95,8 @@ it('stops with a reason when joints go round in a circle', function () {
 
 it('finds everyone who loses service when a feeder behind an LIU is cut', function () {
     $result = (new CutSimulationService($this->tracer, $this->store))->simulate([1]);
-    expect($result->affected)->toBe([4])->and($result->unknown)->toBe([]);
+    // Customer 9 is a radio customer who is on no sector yet.
+    expect($result->affected)->toBe([4])->and($result->unknown)->toBe([9]);
     expect($this->tracer->trace(4, [1])->status)->toBe('cut');
 
     expect((new CutSimulationService($this->tracer, $this->store))->simulate([2])->affected)->toBe([]);

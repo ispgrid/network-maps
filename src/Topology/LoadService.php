@@ -35,14 +35,17 @@ final class LoadService
                     $passed[$socket] = true;
                     if ($socket[0] === Socket::SPLITTER) {
                         $passed[strstr($socket, '.', true).'.in'] = true;
+                    } elseif (str_ends_with($socket, '.air')) {
+                        $passed[strstr($socket, '.', true).'.in.1'] = true;
                     }
                 }
             }
             foreach (array_keys($passed) as $socket) {
                 $counts[$socket] = ($counts[$socket] ?? 0) + 1;
             }
-            if ($trace->end !== null) {
-                $olt = Socket::parse($trace->end)->id;
+            $end = $trace->end === null ? null : Socket::parse($trace->end);
+            if ($end?->name === 'pon') {
+                $olt = $end->id;
                 $olts[$olt] = ($olts[$olt] ?? 0) + 1;
             }
         }

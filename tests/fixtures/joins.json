@@ -6,13 +6,19 @@
             {"id": 2, "network_id": 1, "kind": "closure", "name": "JC-01", "latitude": 21.15, "longitude": 79.09, "mounted_on_id": null, "account_id": null, "revision": 1},
             {"id": 3, "network_id": 1, "kind": "splitter", "name": "FDB-01", "latitude": 21.15, "longitude": 79.1, "mounted_on_id": null, "account_id": null, "revision": 1},
             {"id": 4, "network_id": 1, "kind": "customer", "name": "Demo Asha", "latitude": 21.151, "longitude": 79.1, "mounted_on_id": null, "account_id": 1, "revision": 1},
-            {"id": 6, "network_id": 1, "kind": "closure", "name": "JC-02", "latitude": 21.16, "longitude": 79.08, "mounted_on_id": null, "account_id": null, "revision": 1}
+            {"id": 6, "network_id": 1, "kind": "closure", "name": "JC-02", "latitude": 21.16, "longitude": 79.08, "mounted_on_id": null, "account_id": null, "revision": 1},
+            {"id": 7, "network_id": 1, "kind": "tower", "name": "Tower Hill", "latitude": 21.17, "longitude": 79.08, "mounted_on_id": null, "account_id": null, "revision": 1},
+            {"id": 8, "network_id": 1, "kind": "tower", "name": "Tower Lake", "latitude": 21.19, "longitude": 79.08, "mounted_on_id": null, "account_id": null, "revision": 1},
+            {"id": 9, "network_id": 1, "kind": "customer", "name": "Demo Qasim", "latitude": 21.171, "longitude": 79.08, "mounted_on_id": null, "account_id": 2, "revision": 1}
         ],
         "cables": [
             {"id": 1, "name": "Feeder A", "kind": "feeder", "from_place_id": 1, "to_place_id": 2, "cores": 12, "customer_core": 1, "revision": 1},
             {"id": 2, "name": "Feeder B", "kind": "feeder", "from_place_id": 1, "to_place_id": 6, "cores": 12, "customer_core": 1, "revision": 1},
             {"id": 3, "name": "Dist A", "kind": "distribution", "from_place_id": 2, "to_place_id": 3, "cores": 6, "customer_core": 1, "revision": 1},
-            {"id": 4, "name": "", "kind": "drop", "from_place_id": 3, "to_place_id": 4, "cores": 1, "customer_core": 1, "revision": 1}
+            {"id": 4, "name": "", "kind": "drop", "from_place_id": 3, "to_place_id": 4, "cores": 1, "customer_core": 1, "revision": 1},
+            {"id": 5, "name": "", "kind": "radio", "from_place_id": 1, "to_place_id": 7, "cores": 1, "customer_core": 1, "revision": 1},
+            {"id": 6, "name": "", "kind": "radio", "from_place_id": 7, "to_place_id": 8, "cores": 1, "customer_core": 1, "revision": 1},
+            {"id": 7, "name": "", "kind": "radio", "from_place_id": 7, "to_place_id": 9, "cores": 1, "customer_core": 1, "revision": 1}
         ],
         "waypoints": [],
         "connections": [
@@ -28,7 +34,10 @@
             {"id": 2, "place_id": 1, "kind": "olt", "name": "OLT 1", "rack": "Rack 1", "ports": 8, "inputs": 4, "settings": "{\"vlans\":{\"1\":\"100, 200\"}}"},
             {"id": 3, "place_id": 1, "kind": "switch", "name": "Switch 1", "rack": null, "ports": 8, "inputs": 0, "settings": null},
             {"id": 4, "place_id": 1, "kind": "switch", "name": "Switch 2", "rack": null, "ports": 8, "inputs": 0, "settings": null},
-            {"id": 5, "place_id": 1, "kind": "liu", "name": "LIU 2", "rack": null, "ports": 12, "inputs": 0, "settings": null}
+            {"id": 5, "place_id": 1, "kind": "liu", "name": "LIU 2", "rack": null, "ports": 12, "inputs": 0, "settings": null},
+            {"id": 6, "place_id": 7, "kind": "sector", "name": "Sector East", "rack": null, "ports": 0, "inputs": 1, "settings": "{\"direction\":90,\"width\":120,\"band\":\"5\"}"},
+            {"id": 7, "place_id": 7, "kind": "sector", "name": "Sector South", "rack": null, "ports": 0, "inputs": 1, "settings": "{\"direction\":180,\"width\":120,\"band\":\"5\"}"},
+            {"id": 8, "place_id": 8, "kind": "sector", "name": "Sector All", "rack": null, "ports": 0, "inputs": 1, "settings": "{\"direction\":0,\"width\":360,\"band\":\"60\"}"}
         ],
         "core_ends": [
             {"id": 1, "connection_id": 4, "place_id": 1, "cable_id": 1, "core_number": 1, "role": null, "port_number": null, "device_id": null, "socket": null, "socket_number": null, "splitter_id": null},
@@ -72,6 +81,20 @@
         {"why": "a port the LIU does not have", "place": 1, "a": "c1.3", "b": "d1.port.13", "ok": false},
         {"why": "a PON the OLT does not have", "place": 1, "a": "c1.3", "b": "d2.pon.9", "ok": false},
         {"why": "a cable that does not end here", "place": 1, "a": "c3.1", "b": "d1.port.3", "ok": false},
-        {"why": "a splitter in another place", "place": 1, "a": "c1.3", "b": "s1.in", "ok": false}
+        {"why": "a splitter in another place", "place": 1, "a": "c1.3", "b": "s1.in", "ok": false},
+        {"why": "a radio link to a switch", "place": 1, "a": "c5.1", "b": "d3.port.4", "ok": true},
+        {"why": "a radio link to a PON", "place": 1, "a": "c5.1", "b": "d2.pon.4", "ok": false},
+        {"why": "a radio link to an LIU port", "place": 1, "a": "c5.1", "b": "d1.port.3", "ok": false},
+        {"why": "a radio link to a fibre", "place": 1, "a": "c5.1", "b": "c1.3", "ok": false},
+        {"why": "a radio link to a sector", "place": 7, "a": "c5.1", "b": "d6.in.1", "ok": true},
+        {"why": "two radio links", "place": 7, "a": "c5.1", "b": "c6.1", "ok": true},
+        {"why": "a radio customer to a sector", "place": 7, "a": "c7.1", "b": "d6.air", "ok": true},
+        {"why": "a radio customer to the input of a sector", "place": 7, "a": "c7.1", "b": "d6.in.1", "ok": false},
+        {"why": "a radio link to the customers of a sector", "place": 7, "a": "c5.1", "b": "d6.air", "ok": false},
+        {"why": "a radio customer to a radio link", "place": 7, "a": "c7.1", "b": "c5.1", "ok": false},
+        {"why": "two sectors", "place": 7, "a": "d6.in.1", "b": "d7.in.1", "ok": false},
+        {"why": "a sector to itself", "place": 7, "a": "d6.in.1", "b": "d6.air", "ok": false},
+        {"why": "a sector of another tower", "place": 7, "a": "c6.1", "b": "d8.in.1", "ok": false},
+        {"why": "a second input of a sector", "place": 7, "a": "c5.1", "b": "d6.in.2", "ok": false}
     ]
 }

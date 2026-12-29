@@ -7,7 +7,8 @@ use InvalidArgumentException;
 /**
  * One thing that can be joined, in the short form that the page, the server and the tests share:
  * core 3 of cable 12 is "c12.3", the input and port 2 of splitter 7 are "s7.in" and "s7.2", and ports of equipment
- * are "d4.port.5" (LIU or switch), "d5.pon.1" and "d5.in.2" (OLT).
+ * are "d4.port.5" (LIU or switch), "d5.pon.1" and "d5.in.2" (OLT). A sector has an input, "d9.in.1", and "d9.air" for all
+ * the customers it serves. A radio link counts as a cable with one core.
  */
 final readonly class Socket
 {
@@ -28,6 +29,9 @@ final readonly class Socket
         if (preg_match("/^s($number)\.(in|$number)$/D", $text, $match)) {
             return $match[2] === 'in' ? new self(self::SPLITTER, (int) $match[1], 'in', null) : new self(self::SPLITTER, (int) $match[1], 'port', (int) $match[2]);
         }
+        if (preg_match("/^d($number)\.air$/D", $text, $match)) {
+            return new self(self::DEVICE, (int) $match[1], 'air', null);
+        }
         if (preg_match("/^d($number)\.(port|pon|in)\.($number)$/D", $text, $match)) {
             return new self(self::DEVICE, (int) $match[1], $match[2], (int) $match[3]);
         }
@@ -44,6 +48,7 @@ final readonly class Socket
         return match (true) {
             $this->type === self::CORE => "c{$this->id}.{$this->number}",
             $this->type === self::SPLITTER => "s{$this->id}.".($this->number ?? 'in'),
+            $this->number === null => "d{$this->id}.{$this->name}",
             default => "d{$this->id}.{$this->name}.{$this->number}",
         };
     }
@@ -58,13 +63,14 @@ final readonly class Socket
         return match (true) {
             $end['cable_id'] !== null => self::core((int) $end['cable_id'], (int) $end['core_number']),
             $end['device_id'] !== null => new self(self::DEVICE, (int) $end['device_id'],
-                in_array($end['socket'], ['back', 'front'], true) ? 'port' : (string) $end['socket'], (int) $end['socket_number']),
+                in_array($end['socket'], ['back', 'front'], true) ? 'port' : (string) $end['socket'], $end['socket_number'] === null ? null : (int) $end['socket_number']),
             default => new self(self::SPLITTER, (int) $end['splitter_id'], 'in', null),
         };
     }
 
     /**
-     * Every joint as a pair of sockets. A splitter's joints are one row each; any other joint is a connection of its own.
+     * Every joint as a pair of sockets. A splitter's joints are one row each; any other joint is a connection of its own,
+     * except that a radio link and all that it feeds in one place are one connection, with the link first.
      *
      * @param  iterable<array<string, mixed>>  $connections
      * @param  iterable<array<string, mixed>>  $ends
@@ -89,7 +95,7 @@ final readonly class Socket
                 continue;
             }
             foreach (array_slice($rows, 1) as $row) {
-                $joints[] = ['a' => self::ofEnd($rows[0]), 'b' => self::ofEnd($row), 'connection' => $id, 'end' => null, 'place' => (int) $connection['place_id']];
+                $joints[] = ['a' => self::ofEnd($rows[0]), 'b' => self::ofEnd($row), 'connection' => $id, 'end' => count($rows) > 2 ? (int) $row['id'] : null, 'place' => (int) $connection['place_id']];
             }
         }
 

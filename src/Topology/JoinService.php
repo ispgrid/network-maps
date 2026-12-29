@@ -5,7 +5,7 @@ namespace Ispgrid\NetworkMaps\Topology;
 use Illuminate\Database\ConnectionInterface;
 use InvalidArgumentException;
 
-/** The only place that joins two things and takes them apart: cores, splitters, LIU, OLT and switch ports. */
+/** The only place that joins two things and takes them apart: cores, splitters, radio links, sectors, LIU, OLT and switch ports. */
 final class JoinService
 {
     use ChangesPlaces;
@@ -108,6 +108,9 @@ final class JoinService
             foreach ([$cableA, $cableB] as $cable) {
                 $cores[] = $this->check($placeId, Socket::core($cable, 1));
             }
+            if (array_filter($cores, is_string(...))) {
+                throw new InvalidArgumentException('Choose cores of two different cables.');
+            }
             $pairs = [];
             for ($core = 1; $core <= min($cores); $core++) {
                 $ends = [Socket::core($cableA, $core), Socket::core($cableB, $core)];
@@ -152,6 +155,14 @@ final class JoinService
         $placeId = (int) $place->id;
         $kinds = array_map(fn (Socket $socket): string => is_int($kind = $this->check($placeId, $socket)) ? 'core' : $kind, [$a, $b]);
 
+        if ($kinds[0] === 'link' && ($kinds[1] === 'link' || ($kinds[1] === 'sector' && $b->name === 'in'))) {
+            $this->feed($placeId, $a, $b);
+
+            return;
+        }
+        if ($b->type !== Socket::DEVICE && array_intersect($kinds, ['link', 'line'])) {
+            throw new InvalidArgumentException('These two cannot be joined.');
+        }
         if ($a->type === Socket::CORE && $b->type === Socket::CORE) {
             if ($a->id === $b->id || ! in_array($place->kind, ['closure', 'splitter', 'pop'], true)) {
                 throw new InvalidArgumentException('Choose cores of two different cables.');
@@ -190,7 +201,7 @@ final class JoinService
         sort($sides);
         $allowed = $allowed && in_array($sides, [
             ['core.core', 'liu.port'], ['core.core', 'olt.pon'], ['liu.port', 'olt.pon'], ['liu.port', 'switch.port'],
-            ['olt.in', 'switch.port'], ['switch.port', 'switch.port'],
+            ['olt.in', 'switch.port'], ['switch.port', 'switch.port'], ['link.core', 'switch.port'], ['line.core', 'sector.air'],
         ], true);
         if (! $allowed) {
             throw new InvalidArgumentException('These two cannot be joined.');
@@ -205,9 +216,40 @@ final class JoinService
         $this->pair($placeId, 'patch', ...$ends);
     }
 
+    /** Joins a radio link to a sector or to another link. One link can feed several, so what is free goes to the other. */
+    private function feed(int $placeId, Socket $link, Socket $fed): void
+    {
+        if ((string) $link === (string) $fed) {
+            throw new InvalidArgumentException('These two cannot be joined.');
+        }
+        if ($fed->type === Socket::CORE && $this->taken($placeId, $fed)) {
+            [$link, $fed] = [$fed, $link];
+        }
+        $this->refuseTaken($placeId, $fed);
+        $ends = $this->database->table('network_map_core_ends');
+        $own = $ends->clone()->where('place_id', $placeId)->where($this->end($link))->lockForUpdate()->first();
+        if (! $own) {
+            $this->pair($placeId, 'patch', $this->end($link), $this->end($fed));
+
+            return;
+        }
+        $rows = $ends->clone()->where('connection_id', $own->connection_id)->orderBy('id')->lockForUpdate()->get();
+        if ($rows[0]->id !== $own->id) {
+            // The link was joined as the second of two. It feeds from now on, so it goes first.
+            if ($rows->count() > 2 || $rows[0]->cable_id === null) {
+                throw new InvalidArgumentException(self::TAKEN);
+            }
+            $ends->clone()->where('id', $rows[0]->id)->delete();
+            $ends->clone()->insert(['id' => null] + (array) $rows[0]);
+        } elseif ($rows[1]->socket === 'port') {
+            throw new InvalidArgumentException(self::TAKEN);
+        }
+        $ends->clone()->insert($this->end($fed) + ['connection_id' => $own->connection_id, 'place_id' => $placeId]);
+    }
+
     /**
      * Refuses a socket that this place does not have. Returns what it belongs to: the number of cores of a cable as an
-     * integer when asked for a core, or the kind of splitter or equipment.
+     * integer when asked for a core, "link" or "line" (to a customer) for radio, or the kind of splitter or equipment.
      */
     private function check(int $placeId, Socket $socket): int|string
     {
@@ -215,6 +257,10 @@ final class JoinService
             $cable = $this->database->table('network_map_cables')->where('id', $socket->id)->lockForUpdate()->first();
             if (! $cable || ! in_array($placeId, [(int) $cable->from_place_id, (int) $cable->to_place_id], true) || $socket->number > (int) $cable->cores) {
                 throw new InvalidArgumentException('Choose a core of a cable that ends here.');
+            }
+
+            if ($cable->kind === 'radio') {
+                return $this->database->table('network_map_places')->whereIn('id', [$cable->from_place_id, $cable->to_place_id])->where('kind', 'customer')->exists() ? 'line' : 'link';
             }
 
             return (int) $cable->cores;
@@ -230,7 +276,8 @@ final class JoinService
         $device = $this->database->table('network_map_devices')->where('id', $socket->id)->where('place_id', $placeId)->first();
         $limit = match ("{$device?->kind}.{$socket->name}") {
             'liu.port', 'switch.port', 'olt.pon' => (int) $device->ports,
-            'olt.in' => (int) $device->inputs,
+            'olt.in', 'sector.in' => (int) $device->inputs,
+            'sector.air' => PHP_INT_MAX,
             default => 0,
         };
         if ($socket->number > $limit) {
@@ -259,6 +306,9 @@ final class JoinService
 
     private function taken(int $placeId, Socket $socket, ?string $side = null): bool
     {
+        if ($socket->name === 'air') {
+            return false;
+        }
         $ends = $this->database->table('network_map_core_ends')->where('place_id', $placeId);
         if ($socket->type !== Socket::SPLITTER) {
             return $ends->where($this->end($socket, $side))->exists();

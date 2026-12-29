@@ -80,7 +80,7 @@ test('shows all cores of a 12 core cable in a closure and shortens a 24 core one
 });
 
 test('puts cables, LIU, OLT and switch in columns 0 to 3', () => {
-    assert.deepEqual(Sockets.groups(map(), POP).map(item => [item.key, item.column]), [['c1', 0], ['c2', 0], ['d1', 1], ['d5', 1], ['d2', 2], ['d3', 3], ['d4', 3]]);
+    assert.deepEqual(Sockets.groups(map(), POP).map(item => [item.key, item.column]), [['c1', 0], ['c2', 0], ['d1', 1], ['d5', 1], ['d2', 2], ['d3', 3], ['d4', 3], ['links', 3]]);
 });
 
 test('puts the cable that comes in on the left of a closure', () => {
@@ -166,4 +166,46 @@ test('names sockets the way staff say them', () => {
     const say = id => Sockets.title(map(), id);
     assert.deepEqual(['d1.port.5', 'd2.pon.2', 'd2.in.1', 'c1.3', 's3.2', 's3.in', 'c4.1'].map(say),
         ['LIU 1 port 5', 'OLT 1 PON 2', 'OLT 1 input 1', '3 Green in Feeder A', 'port 2', 'the splitter input', 'Demo Asha']);
+});
+
+const TOWER = 7;
+
+test('lets one radio link feed several sectors and the next link', () => {
+    const fed = map([[TOWER, 'c5.1', 'd6.in.1']]);
+    assert.equal(Sockets.canJoin(fed, TOWER, 'c5.1', 'd7.in.1'), true);
+    assert.equal(Sockets.canJoin(fed, TOWER, 'c6.1', 'c5.1'), true);
+    assert.equal(Sockets.canJoin(fed, TOWER, 'c6.1', 'd6.in.1'), false);
+    const passed = map([[TOWER, 'c5.1', 'c6.1']]);
+    assert.equal(Sockets.canJoin(passed, TOWER, 'c5.1', 'd6.in.1'), true);
+    const switched = map([[POP, 'c5.1', 'd3.port.4']]);
+    assert.equal(Sockets.canJoin(switched, POP, 'c5.1', 'd3.port.5'), false);
+});
+
+test('lets any number of customers on a sector, and a customer on one', () => {
+    const graph = map([[TOWER, 'c7.1', 'd6.air']]);
+    assert.equal(Sockets.free(graph, TOWER, 'd6.air'), true);
+    assert.equal(Sockets.canJoin(graph, TOWER, 'c7.1', 'd7.air'), false);
+});
+
+test('lists radio links and sectors of a tower, and who is on no sector', () => {
+    const list = graph => Sockets.groups(graph, TOWER).map(({ key, column, title }) => [key, column, title]);
+    assert.deepEqual(list(map()), [['wait', 0, 'Not on a sector yet'], ['links', 0, 'Radio links'], ['d6', 1, 'Sector East'], ['d7', 1, 'Sector South']]);
+    const graph = map([[TOWER, 'c5.1', 'd6.in.1'], [TOWER, 'c7.1', 'd6.air']]), sector = group(graph, TOWER, 'd6');
+    assert.equal(group(graph, TOWER, 'wait'), undefined);
+    assert.deepEqual([sector.note, sector.empty, group(graph, TOWER, 'd7').empty], ['5 GHz, faces east, 120° wide', false, true]);
+    assert.deepEqual(sector.top.map(({ id, label, sub }) => [id, label, sub]), [['d6.in.1', 'Input', 'Radio from Demo POP']]);
+    assert.deepEqual(sector.rows.map(({ id, label, customer }) => [id, label, customer?.name]), [['c7.1', 'Demo Qasim', 'Demo Qasim']]);
+    assert.deepEqual(group(graph, TOWER, 'links').rows.map(({ id, label, sub, state }) => [id, label, sub, state]), [['c5.1', 'Demo POP', 'Feeds Sector East', 'used'], ['c6.1', 'Tower Lake', 'Not linked', 'free']]);
+    assert.equal(Sockets.groups(graph, 8)[1].note, '60 GHz, all round');
+});
+
+test('names radio in a sentence', () => {
+    const graph = map([[POP, 'c5.1', 'd3.port.4']]);
+    assert.equal(Sockets.title(graph, 'c5.1'), 'the radio link Demo POP to Tower Hill');
+    assert.equal(Sockets.title(graph, 'c7.1'), 'Demo Qasim');
+    assert.equal(Sockets.title(graph, 'd6.air'), 'Sector East');
+    assert.equal(Sockets.title(graph, 'd6.in.1'), 'Sector East input');
+    assert.equal(Sockets.cableName(graph, graph.cables.find(cable => cable.id === 7)), 'Radio to Demo Qasim');
+    assert.equal(group(graph, POP, 'd3').rows[3].sub, 'the radio link Demo POP to Tower Hill');
+    assert.equal(group(graph, POP, 'links').rows[0].sub, 'Switch 1 port 4');
 });

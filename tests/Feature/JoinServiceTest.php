@@ -22,7 +22,7 @@ beforeEach(function () {
 
 it('reads and writes the short names of sockets', function (string $text) {
     expect((string) Socket::parse($text))->toBe($text);
-})->with(['c12.3', 's7.in', 's7.2', 'd4.port.5', 'd5.pon.1', 'd5.in.2']);
+})->with(['c12.3', 's7.in', 's7.2', 'd4.port.5', 'd5.pon.1', 'd5.in.2', 'd9.air']);
 
 it('refuses text that is not a socket', function (string $text) {
     expect(fn () => Socket::parse($text))->toThrow(InvalidArgumentException::class, 'Choose something to join.');
@@ -157,8 +157,8 @@ it('keeps a fibre joined at the POP when it is cut in two', function () {
 });
 
 it('saves a drop with its port in one step, or not at all', function () {
-    $this->database->table('accounts')->insert([['id' => 2], ['id' => 3]]);
-    $homes = array_map(fn (int $account): int => (int) $this->store->savePlace(['network_id' => 1, 'kind' => 'customer', 'name' => 'C', 'latitude' => 21.15, 'longitude' => 79.1, 'account_id' => $account])['id'], [2, 3]);
+    $this->database->table('accounts')->insert([['id' => 12], ['id' => 13]]);
+    $homes = array_map(fn (int $account): int => (int) $this->store->savePlace(['network_id' => 1, 'kind' => 'customer', 'name' => 'C', 'latitude' => 21.15, 'longitude' => 79.1, 'account_id' => $account])['id'], [12, 13]);
     $drop = ['kind' => 'drop', 'from_place_id' => 3, 'cores' => 1, 'join' => 's3.4'];
 
     $cable = $this->store->saveCable(['to_place_id' => $homes[0]] + $drop);

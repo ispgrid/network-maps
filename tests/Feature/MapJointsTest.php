@@ -85,8 +85,8 @@ it('marks a hidden customer\'s port as busy without naming anyone', function () 
     $seen = $this->query->snapshot(false);
 
     expect($seen['busy'])->toBe(['s3.1'])->and($seen['customers_on'])->toBeNull()
-        ->and($seen['devices'])->toHaveCount(5)
-        ->and(json_encode($seen))->not->toContain('Asha')->not->toContain('"account_id":1')->not->toContain('"cable_id":4');
+        ->and($seen['devices'])->toHaveCount(8)
+        ->and(json_encode($seen))->not->toContain('Asha')->not->toContain('Qasim')->not->toContain('"cable_id":7')->not->toContain('"account_id":1')->not->toContain('"cable_id":4');
 });
 
 it('says at which end a core is busy', function () {
@@ -97,10 +97,12 @@ it('says at which end a core is busy', function () {
 });
 
 it('says where the record of a customer stops', function () {
-    expect($this->query->snapshot(true)['stops'])->toBe([]);
+    // The radio customer of the sample map is on no sector.
+    $radio = [9 => ['at' => 7, 'reason' => 'The radio line reaches Tower Hill, but it is not on a sector.']];
+    expect($this->query->snapshot(true)['stops'])->toBe($radio);
     $this->page->disconnect(2, [['c1.1', 'c3.1']], 2);
 
-    expect($this->query->snapshot(true)['stops'])->toBe([4 => ['at' => 2, 'reason' => 'Core 1 of Dist A is not joined to anything here.']])
+    expect($this->query->snapshot(true)['stops'])->toBe([4 => ['at' => 2, 'reason' => 'Core 1 of Dist A is not joined to anything here.']] + $radio)
         ->and($this->query->snapshot(false)['stops'])->toBeNull();
 });
 
