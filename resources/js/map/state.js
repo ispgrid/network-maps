@@ -113,8 +113,32 @@ function toast(text, {undo = null, word = 'Undo', bad = false} = {}) {
 }
 function hideToast() { clearTimeout(toastTimer); toastBox.hidden = true; }
 
+// "randomUUID" needs HTTPS, and some panels are opened over HTTP inside the network.
+const newToken = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
+/** A change whose answer never came, as {token, what}. It may be saved or not. */
+let unanswered = null;
+/** Before the next change: ask what became of the last one, so that nothing is saved twice. */
+async function settle(what) {
+    const state = await $wire.wasSaved(unanswered.token), same = unanswered.what === what;
+    if (state === 'busy') throw Object.assign(new Error('Your last change is still being saved. Wait a moment and try again.'), {refused: true, plain: true});
+    unanswered = null;
+    if (state !== 'saved') return;
+    if (same) {
+        saved = true;
+        await reload();
+        throw Object.assign(new Error('The last change was saved.'), {before: true});
+    }
+    // Something else is being saved now, so what was typed for it stays.
+    await reload();
+    draw();
+    throw Object.assign(new Error('Your change before this one was saved after all, and the map now shows it. This one is not saved yet: save it again if you still need it.'), {refused: true, plain: true});
+}
 const send = async (method, ...values) => {
-    const answer = await $wire[method](...values);
+    const what = JSON.stringify([method, values]);
+    if (unanswered) await settle(what);
+    unanswered = {token: newToken(), what};
+    const answer = await $wire.saveOnce(unanswered.token, method, values);
+    unanswered = null;
     if (answer?.error) throw Object.assign(new Error(answer.error), {refused: true, stale: answer.stale});
     saved = true;
     return answer?.result;
@@ -133,12 +157,16 @@ async function reload() {
 const catchUp = async cables => { if (cables.some(id => !cableOf(id))) await reload(); };
 
 let working = false, saved = false;
-/** The change is stored and only the new map did not arrive. Saving once more would store it twice, so the form goes. */
-function savedWithoutMap() {
+/** The change is stored, so the form goes. Saving once more would store it twice. */
+function closeForm() {
     ui.sel = null;
     ui.ask = false;
     clearMode();
     draw();
+}
+/** Only the new map did not arrive. */
+function savedWithoutMap() {
+    closeForm();
     toast('Saved, but the map could not be refreshed. Check the signal.', {bad: true, word: 'Refresh', undo: () => attempt(async () => { await reload(); draw(); toast('The map is up to date'); })});
     return true;
 }
@@ -155,6 +183,11 @@ async function attempt(work, alert = null) {
         return true;
     } catch (error) {
         if (error.late && saved) return savedWithoutMap();
+        if (error.before) {
+            closeForm();
+            toast('Your last change was already saved the first time. The map now shows it.');
+            return true;
+        }
         let text = 'This did not work. Check your connection and your permissions, then try again.';
         if (error.refused) text = error.plain ? error.message : error.stale ? 'Not saved. Someone else changed this just now. The map shows the latest, so look again and repeat.' : `Not saved. ${error.message}`;
         else console.error(error);

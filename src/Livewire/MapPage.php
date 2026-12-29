@@ -6,6 +6,7 @@ use App\Livewire\Concerns\AuthorizesEveryRequest;
 use App\Models\Account;
 use Closure;
 use Illuminate\Contracts\View\View;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\UploadedFile;
 use InvalidArgumentException;
 use Ispgrid\NetworkMaps\Abilities;
@@ -46,6 +47,13 @@ final class MapPage extends Component
         'map/add.js', 'map/dialogs.js', 'map/notes.js', 'map/breaks.js', 'map/building.js', 'map/tower.js', 'map/page.js', 'map/start.js',
     ];
 
+    /** What saveOnce() may run: every action that changes the map. */
+    public const CHANGES = [
+        'savePlace', 'movePlace', 'deletePlace', 'resizeBuilding', 'addCustomer', 'createNetwork', 'renameNetwork', 'deleteNetwork',
+        'saveCable', 'saveCableWithPoleEnds', 'saveSpare', 'deleteCable', 'saveNote', 'addPhoto', 'removePhoto', 'connect', 'disconnect',
+        'moveToSector', 'swapPorts', 'matchCores', 'addSplitter', 'removeSplitter', 'saveDevice', 'removeDevice', 'saveVlans', 'cutIn',
+    ];
+
     public function mount(): void
     {
         $this->authorizeAccess();
@@ -62,6 +70,55 @@ final class MapPage extends Component
         $this->authorizeAccess();
 
         return app(MapQuery::class)->snapshot(auth()->user()->can('view-customers'));
+    }
+
+    /**
+     * Makes a change under a token of the browser. When the signal goes before the answer arrives, the page asks
+     * wasSaved() with the same token, so nothing is saved twice.
+     *
+     * @param  array<mixed>  $values
+     * @return array{result: mixed, error: ?string, stale: bool}
+     */
+    public function saveOnce(string $token, string $method, array $values): array
+    {
+        $this->authorizeAccess();
+        if (! in_array($method, self::CHANGES, true)) {
+            throw new InvalidArgumentException('This is not a change to the map.');
+        }
+        $key = $this->tokenKey($token);
+        if (! app('cache')->add($key, 'busy', 120)) {
+            return ['result' => null, 'error' => __('This change was already sent.'), 'stale' => false];
+        }
+        $saved = false;
+        try {
+            $answer = $this->{$method}(...array_values($values));
+            $saved = $answer['error'] === null;
+        } finally {
+            $saved ? app('cache')->put($key, 'saved', 3600) : app('cache')->forget($key);
+        }
+
+        return $answer;
+    }
+
+    /** "saved", "busy" or "no". After "no" the token is used up, so a change that still arrives late is refused. */
+    public function wasSaved(string $token): string
+    {
+        $this->authorize(Abilities::EDIT);
+        $key = $this->tokenKey($token);
+        if (app('cache')->add($key, 'no', 3600)) {
+            return 'no';
+        }
+
+        return app('cache')->get($key, 'no');
+    }
+
+    private function tokenKey(string $token): string
+    {
+        if (preg_match('/^[A-Za-z0-9-]{8,64}$/D', $token) !== 1) {
+            throw new InvalidArgumentException('This change has no proper token.');
+        }
+
+        return 'network-maps:change:'.auth()->id().':'.$token;
     }
 
     /** @return array{result: mixed, error: ?string, stale: bool} */
@@ -423,6 +480,9 @@ final class MapPage extends Component
             return ['result' => $change(), 'error' => null, 'stale' => false];
         } catch (StaleTopology|InvalidArgumentException $refused) {
             return ['result' => null, 'error' => __($refused->getMessage()), 'stale' => $refused instanceof StaleTopology];
+        } catch (UniqueConstraintViolationException) {
+            // Someone else took the same port, flat or customer in the same moment.
+            return ['result' => null, 'error' => __((new StaleTopology)->getMessage()), 'stale' => true];
         }
     }
 
