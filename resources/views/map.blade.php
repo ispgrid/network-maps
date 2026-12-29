@@ -31,11 +31,13 @@
 </section>
 
 @assets
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
-<script src="https://unpkg.com/@maplibre/maplibre-gl-leaflet@0.0.22/leaflet-maplibre-gl.js"></script>
+@foreach ($libraries as $file => $type)
+@if ($type === 'text/css')
+<link rel="stylesheet" href="{{ route('network-maps.lib', $file) }}">
+@else
+<script src="{{ route('network-maps.lib', $file) }}"></script>
+@endif
+@endforeach
 @include('network-maps::map.styles')
 @endassets
 

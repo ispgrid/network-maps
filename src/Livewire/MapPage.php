@@ -9,6 +9,7 @@ use Illuminate\Contracts\View\View;
 use Illuminate\Http\UploadedFile;
 use InvalidArgumentException;
 use Ispgrid\NetworkMaps\Abilities;
+use Ispgrid\NetworkMaps\Http\LibraryController;
 use Ispgrid\NetworkMaps\Topology\BreakFinder;
 use Ispgrid\NetworkMaps\Topology\BuildingService;
 use Ispgrid\NetworkMaps\Topology\CableCutInService;
@@ -477,7 +478,7 @@ final class MapPage extends Component
     {
         $user = auth()->user();
 
-        return view('network-maps::map', ['script' => self::script(), 'canSeeCustomers' => $user->can('view-customers'), 'settings' => [
+        return view('network-maps::map', ['script' => self::script(), 'libraries' => LibraryController::FILES, 'canSeeCustomers' => $user->can('view-customers'), 'settings' => [
             'canEdit' => $user->can(Abilities::EDIT),
             'canSeeCustomers' => $user->can('view-customers'),
             'photos' => url('network-maps/photos'),
