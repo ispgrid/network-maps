@@ -12,9 +12,10 @@ use Illuminate\Support\ServiceProvider;
 use Ispgrid\NetworkMaps\Livewire\CustomerMap;
 use Ispgrid\NetworkMaps\Livewire\MapPage;
 use Ispgrid\NetworkMaps\Topology\CableCutInService;
+use Ispgrid\NetworkMaps\Topology\DeviceService;
+use Ispgrid\NetworkMaps\Topology\JoinService;
 use Ispgrid\NetworkMaps\Topology\MapQuery;
 use Ispgrid\NetworkMaps\Topology\NetworkStore;
-use Ispgrid\NetworkMaps\Topology\SpliceService;
 use Ispgrid\NetworkMaps\Topology\SplitterService;
 use Ispgrid\NetworkMaps\Topology\TopologyStore;
 use Livewire\Livewire;
@@ -27,7 +28,8 @@ class NetworkMapsServiceProvider extends ServiceProvider
         $this->app->bind(TopologyStore::class, fn ($app): TopologyStore => new TopologyStore($app['db']->connection()));
         $this->app->bind(NetworkStore::class, fn ($app): NetworkStore => new NetworkStore($app['db']->connection()));
         $this->app->bind(MapQuery::class, fn ($app): MapQuery => new MapQuery($app->make(TopologyStore::class), $app['db']->connection()));
-        $this->app->bind(SpliceService::class, fn ($app): SpliceService => new SpliceService($app['db']->connection()));
+        $this->app->bind(JoinService::class, fn ($app): JoinService => new JoinService($app['db']->connection()));
+        $this->app->bind(DeviceService::class, fn ($app): DeviceService => new DeviceService($app['db']->connection()));
         $this->app->bind(SplitterService::class, fn ($app): SplitterService => new SplitterService($app['db']->connection()));
         $this->app->bind(CableCutInService::class, fn ($app): CableCutInService => new CableCutInService($app['db']->connection()));
     }

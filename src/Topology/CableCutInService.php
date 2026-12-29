@@ -44,16 +44,6 @@ final class CableCutInService
                 }
                 $used[(int) $end->core_number] = true;
             }
-            $pons = json_decode($cable->pon_cores ?: '{}', true, flags: JSON_THROW_ON_ERROR);
-            foreach ($pons as $core) {
-                if (! is_numeric($core) || (int) $core < 1 || (int) $core > (int) $cable->cores) {
-                    throw new InvalidArgumentException('A PON assignment is invalid. Correct it before cutting in.');
-                }
-                $used[(int) $core] = true;
-            }
-            if ($pons && (($from->kind === 'pop') === ($to->kind === 'pop'))) {
-                throw new InvalidArgumentException('A PON assignment requires exactly one POP endpoint.');
-            }
             $total = $firstLength + $secondLength;
             if ($total <= 0) {
                 throw new InvalidArgumentException('The fibre route has no length.');
@@ -66,12 +56,10 @@ final class CableCutInService
             $first = (int) $this->database->table('network_map_cables')->insertGetId($base + [
                 'name' => trim($firstName), 'from_place_id' => $from->id, 'to_place_id' => $closureId,
                 'slack_metres' => $firstSlack, 'loop_from_metres' => $cable->loop_from_metres, 'loop_to_metres' => $loop,
-                'pon_cores' => $from->kind === 'pop' ? $cable->pon_cores : null, 'port' => $from->kind === 'splitter' ? $cable->port : null,
             ]);
             $second = (int) $this->database->table('network_map_cables')->insertGetId($base + [
                 'name' => trim($secondName), 'from_place_id' => $closureId, 'to_place_id' => $to->id,
                 'slack_metres' => round((float) $cable->slack_metres - $firstSlack, 2), 'loop_from_metres' => 0, 'loop_to_metres' => $cable->loop_to_metres,
-                'pon_cores' => $to->kind === 'pop' ? $cable->pon_cores : null, 'port' => $to->kind === 'splitter' ? $cable->port : null,
             ]);
             foreach ([[$before, $first], [$after, $second]] as [$points, $newId]) {
                 foreach (array_values($points) as $position => $point) {

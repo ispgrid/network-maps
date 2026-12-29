@@ -4,8 +4,9 @@ use Illuminate\Database\Capsule\Manager as Capsule;
 use Illuminate\Database\QueryException;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Facade;
+use Ispgrid\NetworkMaps\Topology\DeviceService;
+use Ispgrid\NetworkMaps\Topology\JoinService;
 use Ispgrid\NetworkMaps\Topology\NetworkStore;
-use Ispgrid\NetworkMaps\Topology\SpliceService;
 use Ispgrid\NetworkMaps\Topology\StaleTopology;
 use Ispgrid\NetworkMaps\Topology\TopologyStore;
 
@@ -26,6 +27,7 @@ beforeEach(function () {
     $this->networks = fn () => (require __DIR__.'/../../database/migrations/2026_12_27_000002_add_networks_to_network_maps.php');
     $this->start = function (): void {
         ($this->networks)()->up();
+        (require __DIR__.'/../../database/migrations/2026_12_29_000003_add_equipment_to_network_maps.php')->up();
         $this->store = new NetworkStore($this->database->getConnection());
         $this->map = new TopologyStore($this->database->getConnection());
         $this->north = (int) $this->store->rename(1, 'North', 1)['id'];
@@ -163,13 +165,15 @@ it('keeps every connection when equipment moves', function () {
     $fdb = ($this->place)('splitter', $this->north);
     $a = $this->map->saveCable(['kind' => 'feeder', 'name' => 'A', 'from_place_id' => $pop['id'], 'to_place_id' => $box['id'], 'cores' => 4, 'waypoints' => [['latitude' => 25.1, 'longitude' => 81]]]);
     $b = $this->map->saveCable(['kind' => 'distribution', 'name' => 'B', 'from_place_id' => $box['id'], 'to_place_id' => $fdb['id'], 'cores' => 4]);
-    $this->map->savePons($a['id'], [1 => 1], 1);
-    (new SpliceService($this->database->getConnection()))->matching($box['id'], $a['id'], $b['id'], 1);
+    $olt = (new DeviceService($this->database->getConnection()))->save($pop['id'], ['kind' => 'olt', 'name' => 'OLT 1', 'ports' => 8, 'inputs' => 4], null, 1)['id'];
+    $joins = new JoinService($this->database->getConnection());
+    $joins->join($pop['id'], [["c{$a['id']}.1", "d{$olt}.pon.1"]], 2);
+    $joins->matching($box['id'], $a['id'], $b['id'], 1);
     $before = $this->map->snapshot();
     $this->map->movePlace($box['id'], $this->south, 2);
     $after = $this->map->snapshot();
 
-    foreach (['cables', 'waypoints', 'connections', 'core_ends'] as $part) {
+    foreach (['cables', 'waypoints', 'connections', 'core_ends', 'devices'] as $part) {
         expect($before[$part])->not->toBeEmpty()->and($after[$part])->toBe($before[$part]);
     }
 });

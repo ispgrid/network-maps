@@ -3,42 +3,25 @@
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Auth\Access\Response;
 use Illuminate\Contracts\Auth\Access\Gate;
-use Illuminate\Database\Capsule\Manager as Capsule;
-use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Application;
-use Illuminate\Support\Facades\Facade;
 use Illuminate\Translation\ArrayLoader;
 use Illuminate\Translation\Translator;
 use Ispgrid\NetworkMaps\Livewire\MapPage;
 use Ispgrid\NetworkMaps\Topology\CableCutInService;
+use Ispgrid\NetworkMaps\Topology\DeviceService;
+use Ispgrid\NetworkMaps\Topology\JoinService;
 use Ispgrid\NetworkMaps\Topology\MapQuery;
 use Ispgrid\NetworkMaps\Topology\NetworkStore;
-use Ispgrid\NetworkMaps\Topology\SpliceService;
 use Ispgrid\NetworkMaps\Topology\SplitterService;
 use Ispgrid\NetworkMaps\Topology\StaleTopology;
 use Ispgrid\NetworkMaps\Topology\TopologyStore;
 
+require_once __DIR__.'/../support.php';
+
 beforeEach(function () {
-    $this->database = new Capsule;
-    $this->database->addConnection(['driver' => 'sqlite', 'database' => ':memory:', 'prefix' => '', 'foreign_key_constraints' => true]);
-    $this->database->setAsGlobal();
-    $this->database->bootEloquent();
-    $this->database->getContainer()->instance('db.schema', $this->database->schema());
-    $this->database->getContainer()->instance('db', $this->database->getDatabaseManager());
-    Facade::clearResolvedInstances();
-    Facade::setFacadeApplication($this->database->getContainer());
-    $this->database->schema()->create('accounts', function (Blueprint $table): void {
-        $table->id();
-        $table->string('fullname')->nullable();
-        $table->string('username')->nullable();
-        $table->unsignedInteger('status_id')->default(1);
-        $table->dateTime('expiry')->nullable();
-        $table->string('password')->nullable();
-        $table->softDeletes();
-    });
-    (require __DIR__.'/../../database/migrations/2026_12_27_000001_create_network_map_tables.php')->up();
-    (require __DIR__.'/../../database/migrations/2026_12_27_000002_add_networks_to_network_maps.php')->up();
+    $this->database = mapDatabase();
     $this->store = new TopologyStore($this->database->getConnection());
+    $this->joins = new JoinService($this->database->getConnection());
 });
 
 it('saves a place and refuses to replace a newer revision', function () {
@@ -109,11 +92,13 @@ it('assigns PONs to unique cores without reusing a POP port', function () {
     $first = $this->store->saveCable(['kind' => 'feeder', 'name' => 'A', 'from_place_id' => $pop['id'], 'to_place_id' => $a['id'], 'cores' => 12]);
     $second = $this->store->saveCable(['kind' => 'feeder', 'name' => 'B', 'from_place_id' => $pop['id'], 'to_place_id' => $b['id'], 'cores' => 12]);
 
-    $updated = $this->store->savePons($first['id'], ['1' => 3], 1);
-    expect(json_decode($updated['pon_cores'], true))->toBe([1 => 3]);
-    expect(fn () => $this->store->savePons($second['id'], ['1' => 4], 1))->toThrow(InvalidArgumentException::class);
-    expect(fn () => $this->store->savePons($first['id'], ['1' => 3, '2' => 3], 2))->toThrow(InvalidArgumentException::class);
-    expect($this->database->table('network_map_cables')->where('id', $second['id'])->value('pon_cores'))->toBeNull();
+    $olt = (new DeviceService($this->database->getConnection()))->save($pop['id'], ['kind' => 'olt', 'name' => 'OLT 1', 'ports' => 8, 'inputs' => 4], null, 1)['id'];
+
+    $this->joins->join($pop['id'], [["c{$first['id']}.3", "d{$olt}.pon.1"]], 2);
+    expect(mapJoints($this->database))->toBe(["c{$first['id']}.3 d{$olt}.pon.1"]);
+    expect(fn () => $this->joins->join($pop['id'], [["c{$second['id']}.4", "d{$olt}.pon.1"]], 3))->toThrow(InvalidArgumentException::class);
+    expect(fn () => $this->joins->join($pop['id'], [["c{$first['id']}.3", "d{$olt}.pon.2"]], 3))->toThrow(InvalidArgumentException::class);
+    expect(mapJoints($this->database))->toHaveCount(1);
 });
 
 it('does not assign the same splitter port to two drop cables', function () {
@@ -121,7 +106,8 @@ it('does not assign the same splitter port to two drop cables', function () {
     $fdb = $this->store->savePlace(['network_id' => 1, 'kind' => 'splitter', 'name' => 'FDB', 'latitude' => 25, 'longitude' => 81]);
     $a = $this->store->savePlace(['network_id' => 1, 'kind' => 'customer', 'name' => 'A', 'latitude' => 25.1, 'longitude' => 81.1, 'account_id' => 1]);
     $b = $this->store->savePlace(['network_id' => 1, 'kind' => 'customer', 'name' => 'B', 'latitude' => 25.2, 'longitude' => 81.2, 'account_id' => 2]);
-    $first = ['kind' => 'drop', 'name' => '', 'from_place_id' => $fdb['id'], 'to_place_id' => $a['id'], 'cores' => 2, 'port' => 1];
+    $splitter = (new SplitterService($this->database->getConnection()))->create($fdb['id'], 8, 1);
+    $first = ['kind' => 'drop', 'name' => '', 'from_place_id' => $fdb['id'], 'to_place_id' => $a['id'], 'cores' => 2, 'join' => "s{$splitter}.1"];
     $this->store->saveCable($first);
 
     expect(fn () => $this->store->saveCable([...$first, 'to_place_id' => $b['id']]))->toThrow(InvalidArgumentException::class)
@@ -159,19 +145,18 @@ it('splices matching cores without replacing existing connections', function () 
     $fdb = $this->store->savePlace(['network_id' => 1, 'kind' => 'splitter', 'name' => 'FDB', 'latitude' => 25.2, 'longitude' => 81.2]);
     $a = $this->store->saveCable(['kind' => 'feeder', 'name' => 'A', 'from_place_id' => $pop['id'], 'to_place_id' => $box['id'], 'cores' => 4]);
     $b = $this->store->saveCable(['kind' => 'distribution', 'name' => 'B', 'from_place_id' => $box['id'], 'to_place_id' => $fdb['id'], 'cores' => 3]);
-    $service = new SpliceService($this->database->getConnection());
-    $service->splice($box['id'], $a['id'], 1, $b['id'], 2, 1);
+    $this->joins->join($box['id'], [["c{$a['id']}.1", "c{$b['id']}.2"]], 1);
 
-    $result = $service->matching($box['id'], $a['id'], $b['id'], 2);
+    $result = $this->joins->matching($box['id'], $a['id'], $b['id'], 2);
 
-    expect($result)->toBe(['added' => 1, 'skipped' => 2])
+    expect($result['added'])->toBe(1)->and($result['skipped'])->toBe(2)
         ->and($this->database->table('network_map_connections')->count())->toBe(2)
         ->and($this->database->table('network_map_core_ends')->count())->toBe(4);
-    expect(fn () => $service->splice($box['id'], $a['id'], 1, $b['id'], 1, 3))->toThrow(InvalidArgumentException::class);
+    expect(fn () => $this->joins->join($box['id'], [["c{$a['id']}.1", "c{$b['id']}.1"]], 3))->toThrow(InvalidArgumentException::class);
     expect($this->database->table('network_map_connections')->count())->toBe(2);
-    $connection = $this->database->table('network_map_connections')->orderBy('id')->value('id');
-    expect(fn () => $service->remove($box['id'], $connection, 2))->toThrow(StaleTopology::class);
-    $service->remove($box['id'], $connection, 3);
+    $joint = [["c{$a['id']}.1", "c{$b['id']}.2"]];
+    expect(fn () => $this->joins->disconnect($box['id'], $joint, 2))->toThrow(StaleTopology::class);
+    $this->joins->disconnect($box['id'], $joint, 3);
     expect($this->database->table('network_map_connections')->count())->toBe(1)
         ->and($this->database->table('network_map_core_ends')->count())->toBe(2);
 });
@@ -185,7 +170,7 @@ it('does not let an editor manipulate a customer fibre without customer access',
     $b = $this->store->saveCable(['kind' => 'feeder', 'name' => '', 'from_place_id' => $box['id'], 'to_place_id' => $pop['id'], 'cores' => 2]);
     $app = new Application(dirname(__DIR__, 2));
     $app->instance('db', $this->database->getDatabaseManager());
-    $app->instance(SpliceService::class, new SpliceService($this->database->getConnection()));
+    $app->instance(JoinService::class, $this->joins);
     $app->instance(Gate::class, new class
     {
         public function authorize(string $ability, mixed $arguments = []): Response
@@ -200,7 +185,7 @@ it('does not let an editor manipulate a customer fibre without customer access',
     Application::setInstance($app);
     $component = new MapPage;
 
-    expect(fn () => $component->spliceMatching($box['id'], $a['id'], $b['id'], 1))->toThrow(AuthorizationException::class)
+    expect(fn () => $component->matchCores($box['id'], $a['id'], $b['id'], 1))->toThrow(AuthorizationException::class)
         ->and($this->database->table('network_map_connections')->count())->toBe(0);
 });
 
@@ -213,18 +198,14 @@ it('connects a splitter input and customer output without reusing cores', functi
     $drop = $this->store->saveCable(['kind' => 'drop', 'name' => '', 'from_place_id' => $fdb['id'], 'to_place_id' => $customer['id'], 'cores' => 2]);
     $service = new SplitterService($this->database->getConnection());
     $splitter = $service->create($fdb['id'], 8, 1);
-    $service->assign($fdb['id'], $splitter, 'input', null, $feeder['id'], 2, 2);
-    $service->assign($fdb['id'], $splitter, 'output', 3, $drop['id'], 2, 3);
+    $this->joins->join($fdb['id'], [["c{$feeder['id']}.2", "s{$splitter}.in"], ["c{$drop['id']}.2", "s{$splitter}.3"]], 2);
 
-    $cable = $this->database->table('network_map_cables')->where('id', $drop['id'])->first();
-    expect((int) $cable->port)->toBe(3)->and((int) $cable->customer_core)->toBe(2)
+    expect((int) $this->database->table('network_map_cables')->where('id', $drop['id'])->value('customer_core'))->toBe(2)
         ->and($this->database->table('network_map_core_ends')->count())->toBe(2);
-    expect(fn () => $service->assign($fdb['id'], $splitter, 'output', 4, $drop['id'], 2, 4))->toThrow(InvalidArgumentException::class);
+    expect(fn () => $this->joins->join($fdb['id'], [["c{$drop['id']}.2", "s{$splitter}.4"]], 3))->toThrow(InvalidArgumentException::class);
     expect($this->database->table('network_map_core_ends')->count())->toBe(2);
-    $output = $this->database->table('network_map_core_ends')->where('connection_id', $splitter)->where('role', 'output')->value('id');
-    $service->removeAssignment($fdb['id'], $splitter, $output, 4);
-    expect($this->database->table('network_map_cables')->where('id', $drop['id'])->value('port'))->toBeNull()
-        ->and($this->database->table('network_map_core_ends')->count())->toBe(1);
+    $this->joins->disconnect($fdb['id'], [["c{$drop['id']}.2", "s{$splitter}.3"]], 3);
+    expect(mapJoints($this->database))->toBe(["c{$feeder['id']}.2 s{$splitter}.in"]);
 });
 
 it('splits a passing fibre at a closure while preserving names, loops and used cores', function () {
@@ -233,12 +214,11 @@ it('splits a passing fibre at a closure while preserving names, loops and used c
     $closure = $this->store->savePlace(['network_id' => 1, 'kind' => 'closure', 'name' => 'JC-01', 'latitude' => 25.1, 'longitude' => 81.1, 'mounted_on_id' => $pole['id']]);
     $fdb = $this->store->savePlace(['network_id' => 1, 'kind' => 'splitter', 'name' => 'FDB', 'latitude' => 25.2, 'longitude' => 81.2]);
     $cable = $this->store->saveCable(['kind' => 'distribution', 'name' => 'East', 'from_place_id' => $pop['id'], 'to_place_id' => $fdb['id'], 'cores' => 12, 'slack_metres' => 20, 'waypoints' => [['pole_id' => $pole['id'], 'loop_metres' => 40]]]);
-    $cable = $this->store->savePons($cable['id'], [1 => 1], 1);
     $splitter = $this->database->table('network_map_connections')->insertGetId(['place_id' => $fdb['id'], 'kind' => 'splitter', 'ratio' => 8]);
     $this->database->table('network_map_core_ends')->insert(['connection_id' => $splitter, 'place_id' => $fdb['id'], 'cable_id' => $cable['id'], 'core_number' => 1, 'role' => 'input']);
 
     $service = new CableCutInService($this->database->getConnection());
-    $result = $service->cutIn($cable['id'], $closure['id'], 'East (1)', 'East branch', 2, 1);
+    $result = $service->cutIn($cable['id'], $closure['id'], 'East (1)', 'East branch', 1, 1);
     $first = $this->database->table('network_map_cables')->where('id', $result['first'])->first();
     $second = $this->database->table('network_map_cables')->where('id', $result['second'])->first();
     expect($first->name)->toBe('East (1)')->and($second->name)->toBe('East branch')
@@ -258,15 +238,12 @@ it('swaps two customer ports atomically without losing their core assignments', 
     $second = $this->store->saveCable(['kind' => 'drop', 'name' => 'B', 'from_place_id' => $fdb['id'], 'to_place_id' => $b['id'], 'cores' => 2]);
     $service = new SplitterService($this->database->getConnection());
     $splitter = $service->create($fdb['id'], 8, 1);
-    $service->assign($fdb['id'], $splitter, 'output', 1, $first['id'], 1, 2);
-    $service->assign($fdb['id'], $splitter, 'output', 2, $second['id'], 2, 3);
+    $this->joins->join($fdb['id'], [["c{$first['id']}.1", "s{$splitter}.1"], ["c{$second['id']}.2", "s{$splitter}.2"]], 2);
 
-    $service->swapPorts($fdb['id'], $splitter, $first['id'], $second['id'], 4);
+    $this->joins->swap($fdb['id'], "s{$splitter}.1", "s{$splitter}.2", 3);
 
-    expect((int) $this->database->table('network_map_cables')->where('id', $first['id'])->value('port'))->toBe(2)
-        ->and((int) $this->database->table('network_map_cables')->where('id', $second['id'])->value('port'))->toBe(1)
-        ->and((int) $this->database->table('network_map_core_ends')->where('cable_id', $second['id'])->value('core_number'))->toBe(2);
-    expect(fn () => $service->swapPorts($fdb['id'], $splitter, $first['id'], $second['id'], 4))->toThrow(StaleTopology::class);
+    expect(mapJoints($this->database))->toBe(["c{$first['id']}.1 s{$splitter}.2", "c{$second['id']}.2 s{$splitter}.1"]);
+    expect(fn () => $this->joins->swap($fdb['id'], "s{$splitter}.1", "s{$splitter}.2", 3))->toThrow(StaleTopology::class);
 });
 
 it('keeps cable ends when removing a closure and reconnects them to a replacement', function () {
@@ -289,7 +266,7 @@ it('removes only the affected splice when deleting a cable', function () {
     $fdb = $this->store->savePlace(['network_id' => 1, 'kind' => 'splitter', 'name' => 'FDB', 'latitude' => 25.2, 'longitude' => 81.2]);
     $first = $this->store->saveCable(['kind' => 'feeder', 'name' => 'A', 'from_place_id' => $pop['id'], 'to_place_id' => $closure['id'], 'cores' => 12]);
     $second = $this->store->saveCable(['kind' => 'distribution', 'name' => 'B', 'from_place_id' => $closure['id'], 'to_place_id' => $fdb['id'], 'cores' => 12]);
-    (new SpliceService($this->database->getConnection()))->splice($closure['id'], $first['id'], 1, $second['id'], 1, 1);
+    $this->joins->join($closure['id'], [["c{$first['id']}.1", "c{$second['id']}.1"]], 1);
 
     $this->store->deleteCable($first['id'], 1);
     expect($this->database->table('network_map_cables')->where('id', $second['id'])->exists())->toBeTrue()
@@ -342,7 +319,7 @@ it('tells staff why a change was refused instead of failing the request', functi
     $component->savePlace(['name' => 'First edit'] + $input, $id, 1);
     $conflict = $component->savePlace(['name' => 'Second edit'] + $input, $id, 1);
     expect($conflict['stale'])->toBeTrue()
-        ->and($conflict['error'])->toContain('changed since you opened it')
+        ->and($conflict['error'])->toBe('Someone else changed this. Look again and repeat.')
         ->and($this->database->table('network_map_places')->value('name'))->toBe('First edit');
 });
 

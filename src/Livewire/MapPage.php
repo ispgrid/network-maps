@@ -10,10 +10,11 @@ use InvalidArgumentException;
 use Ispgrid\NetworkMaps\Abilities;
 use Ispgrid\NetworkMaps\Topology\CableCutInService;
 use Ispgrid\NetworkMaps\Topology\CutSimulationService;
+use Ispgrid\NetworkMaps\Topology\DeviceService;
+use Ispgrid\NetworkMaps\Topology\JoinService;
 use Ispgrid\NetworkMaps\Topology\MapQuery;
 use Ispgrid\NetworkMaps\Topology\NetworkStore;
 use Ispgrid\NetworkMaps\Topology\PowerBudget;
-use Ispgrid\NetworkMaps\Topology\SpliceService;
 use Ispgrid\NetworkMaps\Topology\SplitterService;
 use Ispgrid\NetworkMaps\Topology\StaleTopology;
 use Ispgrid\NetworkMaps\Topology\TopologyStore;
@@ -153,45 +154,56 @@ final class MapPage extends Component
         return $this->attempt(fn () => app(TopologyStore::class)->deleteCable($id, $revision));
     }
 
+    /**
+     * @param  list<array{0: string, 1: string}>  $pairs
+     * @return array{result: mixed, error: ?string, stale: bool}
+     */
+    public function join(int $placeId, array $pairs, int $revision): array
+    {
+        $this->authorize(Abilities::EDIT);
+
+        return $this->attempt(function () use ($placeId, $pairs, $revision): void {
+            $this->authorizeSockets($placeId, $pairs);
+            app(JoinService::class)->join($placeId, $pairs, $revision);
+        });
+    }
+
+    /**
+     * @param  list<array{0: string, 1: string}>  $pairs
+     * @return array{result: mixed, error: ?string, stale: bool}
+     */
+    public function disconnect(int $placeId, array $pairs, int $revision): array
+    {
+        $this->authorize(Abilities::EDIT);
+
+        return $this->attempt(function () use ($placeId, $pairs, $revision): void {
+            $this->authorizeSockets($placeId, $pairs);
+            app(JoinService::class)->disconnect($placeId, $pairs, $revision);
+        });
+    }
+
     /** @return array{result: mixed, error: ?string, stale: bool} */
-    public function spliceMatching(int $placeId, int $cableA, int $cableB, int $revision): array
+    public function swapPorts(int $placeId, string $a, string $b, int $revision): array
+    {
+        $this->authorize(Abilities::EDIT);
+
+        return $this->attempt(function () use ($placeId, $a, $b, $revision): void {
+            $this->authorizeSockets($placeId, [[$a, $b]]);
+            app(JoinService::class)->swap($placeId, $a, $b, $revision);
+        });
+    }
+
+    /** @return array{result: mixed, error: ?string, stale: bool} */
+    public function matchCores(int $placeId, int $cableA, int $cableB, int $revision): array
     {
         $this->authorize(Abilities::EDIT);
         $this->authorizeCustomerCables([$cableA, $cableB]);
 
-        return $this->attempt(fn () => app(SpliceService::class)->matching($placeId, $cableA, $cableB, $revision));
+        return $this->attempt(fn () => app(JoinService::class)->matching($placeId, $cableA, $cableB, $revision));
     }
 
     /** @return array{result: mixed, error: ?string, stale: bool} */
-    public function splice(int $placeId, int $cableA, int $coreA, int $cableB, int $coreB, int $revision): array
-    {
-        $this->authorize(Abilities::EDIT);
-        $this->authorizeCustomerCables([$cableA, $cableB]);
-
-        return $this->attempt(fn () => app(SpliceService::class)->splice($placeId, $cableA, $coreA, $cableB, $coreB, $revision));
-    }
-
-    /** @return array{result: mixed, error: ?string, stale: bool} */
-    public function removeSplice(int $placeId, int $connectionId, int $revision): array
-    {
-        $this->authorize(Abilities::EDIT);
-        $cableIds = app('db')->table('network_map_core_ends')->where('connection_id', $connectionId)->pluck('cable_id')->map(fn ($id): int => (int) $id)->all();
-        $this->authorizeCustomerCables($cableIds);
-
-        return $this->attempt(fn () => app(SpliceService::class)->remove($placeId, $connectionId, $revision));
-    }
-
-    /** @return array{result: mixed, error: ?string, stale: bool} */
-    public function savePons(int $cableId, array $assignments, int $revision): array
-    {
-        $this->authorize(Abilities::EDIT);
-        $this->authorizeCustomerCables([$cableId]);
-
-        return $this->attempt(fn () => app(TopologyStore::class)->savePons($cableId, $assignments, $revision));
-    }
-
-    /** @return array{result: mixed, error: ?string, stale: bool} */
-    public function createSplitter(int $placeId, int $ratio, int $revision): array
+    public function addSplitter(int $placeId, int $ratio, int $revision): array
     {
         $this->authorize(Abilities::EDIT);
 
@@ -199,31 +211,38 @@ final class MapPage extends Component
     }
 
     /** @return array{result: mixed, error: ?string, stale: bool} */
-    public function assignSplitter(int $placeId, int $splitterId, string $role, ?int $port, int $cableId, int $core, int $revision): array
+    public function removeSplitter(int $placeId, int $splitterId, int $revision): array
     {
         $this->authorize(Abilities::EDIT);
-        $this->authorizeCustomerCables([$cableId]);
 
-        return $this->attempt(fn () => app(SplitterService::class)->assign($placeId, $splitterId, $role, $port, $cableId, $core, $revision));
+        return $this->attempt(fn () => app(SplitterService::class)->remove($placeId, $splitterId, $revision));
+    }
+
+    /**
+     * @param  array<string, mixed>  $input
+     * @return array{result: mixed, error: ?string, stale: bool}
+     */
+    public function saveDevice(int $placeId, array $input, ?int $id, int $revision): array
+    {
+        $this->authorize(Abilities::EDIT);
+
+        return $this->attempt(fn () => app(DeviceService::class)->save($placeId, $input, $id, $revision));
     }
 
     /** @return array{result: mixed, error: ?string, stale: bool} */
-    public function removeSplitterAssignment(int $placeId, int $splitterId, int $endId, int $revision): array
+    public function removeDevice(int $placeId, int $id, int $revision): array
     {
         $this->authorize(Abilities::EDIT);
-        $cableId = app('db')->table('network_map_core_ends')->where('id', $endId)->value('cable_id');
-        $this->authorizeCustomerCables($cableId === null ? [] : [(int) $cableId]);
 
-        return $this->attempt(fn () => app(SplitterService::class)->removeAssignment($placeId, $splitterId, $endId, $revision));
+        return $this->attempt(fn () => app(DeviceService::class)->remove($placeId, $id, $revision));
     }
 
     /** @return array{result: mixed, error: ?string, stale: bool} */
-    public function swapSplitterPorts(int $placeId, int $splitterId, int $firstCableId, int $secondCableId, int $revision): array
+    public function saveVlans(int $placeId, int $id, int $input, string $vlans, int $revision): array
     {
         $this->authorize(Abilities::EDIT);
-        $this->authorizeCustomerCables([$firstCableId, $secondCableId]);
 
-        return $this->attempt(fn () => app(SplitterService::class)->swapPorts($placeId, $splitterId, $firstCableId, $secondCableId, $revision));
+        return $this->attempt(fn () => app(DeviceService::class)->saveVlans($placeId, $id, $input, $vlans, $revision));
     }
 
     /** @return array{result: mixed, error: ?string, stale: bool} */
@@ -302,6 +321,17 @@ final class MapPage extends Component
         } catch (StaleTopology|InvalidArgumentException $refused) {
             return ['result' => null, 'error' => __($refused->getMessage()), 'stale' => $refused instanceof StaleTopology];
         }
+    }
+
+    /**
+     * Customer permission is needed for a port that holds a customer's drop, also when the page did not show whose.
+     *
+     * @param  array<mixed>  $pairs
+     */
+    private function authorizeSockets(int $placeId, array $pairs): void
+    {
+        $sockets = array_merge(...array_map(fn (mixed $pair): array => array_values((array) $pair), array_values($pairs)));
+        $this->authorizeCustomerCables(app(JoinService::class)->cablesTouching($placeId, $sockets));
     }
 
     /** @param list<int> $cableIds */

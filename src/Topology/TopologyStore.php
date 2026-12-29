@@ -9,7 +9,7 @@ final class TopologyStore
 {
     public function __construct(private readonly ConnectionInterface $database) {}
 
-    /** @return array{networks: list<array<string, mixed>>, places: list<array<string, mixed>>, cables: list<array<string, mixed>>, waypoints: list<array<string, mixed>>, connections: list<array<string, mixed>>, core_ends: list<array<string, mixed>>} */
+    /** @return array{networks: list<array<string, mixed>>, places: list<array<string, mixed>>, cables: list<array<string, mixed>>, waypoints: list<array<string, mixed>>, connections: list<array<string, mixed>>, core_ends: list<array<string, mixed>>, devices: list<array<string, mixed>>} */
     public function snapshot(): array
     {
         $rows = fn (string $table): array => $this->database->table($table)->orderBy('id')->get()
@@ -22,55 +22,8 @@ final class TopologyStore
             'waypoints' => $rows('network_map_waypoints'),
             'connections' => $rows('network_map_connections'),
             'core_ends' => $rows('network_map_core_ends'),
+            'devices' => $rows('network_map_devices'),
         ];
-    }
-
-    /** @param array<int|string, int|string> $assignments
-     * @return array<string, mixed>
-     */
-    public function savePons(int $cableId, array $assignments, int $revision): array
-    {
-        return $this->database->transaction(function () use ($cableId, $assignments, $revision): array {
-            $candidate = $this->database->table('network_map_cables')->where('id', $cableId)->first();
-            if (! $candidate) {
-                throw new InvalidArgumentException('This fibre no longer exists.');
-            }
-            $pops = $this->database->table('network_map_places')->whereIn('id', [$candidate->from_place_id, $candidate->to_place_id])
-                ->where('kind', 'pop')->lockForUpdate()->get();
-            if ($pops->count() !== 1) {
-                throw new InvalidArgumentException('PON assignments need one POP endpoint.');
-            }
-            $popId = (int) $pops->first()->id;
-            $cable = $this->lockedRow('network_map_cables', $cableId, $revision);
-            if (! in_array($popId, [(int) $cable->from_place_id, (int) $cable->to_place_id], true)) {
-                throw new StaleTopology;
-            }
-            $values = [];
-            foreach ($assignments as $port => $core) {
-                $port = filter_var($port, FILTER_VALIDATE_INT);
-                $core = filter_var($core, FILTER_VALIDATE_INT);
-                if ($port === false || $port < 1 || $port > 256 || $core === false || $core < 1 || $core > (int) $cable->cores || in_array($core, $values, true)) {
-                    throw new InvalidArgumentException('Choose unique valid PON ports and cores.');
-                }
-                $values[$port] = $core;
-            }
-            $other = $this->database->table('network_map_cables')->where('id', '!=', $cableId)
-                ->where(fn ($query) => $query->where('from_place_id', $popId)->orWhere('to_place_id', $popId))->get(['pon_cores']);
-            foreach ($other as $row) {
-                foreach (array_keys(json_decode($row->pon_cores ?: '{}', true) ?: []) as $port) {
-                    if (array_key_exists((int) $port, $values)) {
-                        throw new InvalidArgumentException('A selected PON port is already assigned at this POP.');
-                    }
-                }
-            }
-            $this->database->table('network_map_cables')->where('id', $cableId)->update([
-                'pon_cores' => json_encode((object) $values, JSON_THROW_ON_ERROR),
-                'revision' => $revision + 1,
-                'updated_at' => date('Y-m-d H:i:s'),
-            ]);
-
-            return (array) $this->database->table('network_map_cables')->where('id', $cableId)->first();
-        });
     }
 
     /** @return array<string, mixed> */
@@ -233,25 +186,6 @@ final class TopologyStore
             if ($endpoints->count() !== 2) {
                 throw new InvalidArgumentException('Both cable endpoints must exist.');
             }
-            $port = array_key_exists('port', $input) ? $input['port'] : ($current->port ?? null);
-            if ($port !== null && $port !== '') {
-                $port = filter_var($port, FILTER_VALIDATE_INT);
-                $splitters = $endpoints->where('kind', 'splitter');
-                if ($port === false || $port < 1 || $port > 64 || $kind !== 'drop' || $splitters->count() !== 1) {
-                    throw new InvalidArgumentException('Choose a valid splitter port for this drop.');
-                }
-                $splitterId = (int) $splitters->first()->id;
-                $occupied = $this->database->table('network_map_cables')->where('port', $port)
-                    ->where(fn ($query) => $query->where('from_place_id', $splitterId)->orWhere('to_place_id', $splitterId));
-                if ($id !== null) {
-                    $occupied->where('id', '!=', $id);
-                }
-                if ($occupied->exists()) {
-                    throw new InvalidArgumentException('This splitter port is already assigned.');
-                }
-            } else {
-                $port = null;
-            }
             if ($id !== null) {
                 $ends = $this->database->table('network_map_core_ends')->where('cable_id', $id);
                 if ((clone $ends)->where('core_number', '>', $cores)->exists()) {
@@ -283,7 +217,7 @@ final class TopologyStore
             }
             $values = [
                 'name' => $name, 'kind' => $kind, 'from_place_id' => $from, 'to_place_id' => $to,
-                'cores' => $cores, 'customer_core' => $customerCore, 'port' => $port, 'slack_metres' => $this->distance($input['slack_metres'] ?? ($current->slack_metres ?? 0)),
+                'cores' => $cores, 'customer_core' => $customerCore, 'slack_metres' => $this->distance($input['slack_metres'] ?? ($current->slack_metres ?? 0)),
                 'loop_from_metres' => $this->distance($input['loop_from_metres'] ?? ($current->loop_from_metres ?? 0)),
                 'loop_to_metres' => $this->distance($input['loop_to_metres'] ?? ($current->loop_to_metres ?? 0)),
                 'updated_at' => date('Y-m-d H:i:s'),
@@ -300,6 +234,9 @@ final class TopologyStore
             }
             foreach ($points as $point) {
                 $this->database->table('network_map_waypoints')->insert(['cable_id' => $id] + $point);
+            }
+            if (isset($input['join'])) {
+                $this->joinNewEnd($id, $customerCore, $input['join'], [$from, $to]);
             }
 
             return (array) $this->database->table('network_map_cables')->where('id', $id)->first();
@@ -328,9 +265,6 @@ final class TopologyStore
                 foreach ($cables as $cable) {
                     $column = (int) $cable->from_place_id === $id ? 'from_place_id' : 'to_place_id';
                     $changes = [$column => $endId, 'revision' => (int) $cable->revision + 1, 'updated_at' => $now];
-                    if ($place->kind === 'splitter') {
-                        $changes['port'] = null;
-                    }
                     $this->database->table('network_map_cables')->where('id', $cable->id)->update($changes);
                 }
             }
@@ -344,13 +278,30 @@ final class TopologyStore
             $this->lockedRow('network_map_cables', $id, $revision);
             $ends = $this->database->table('network_map_core_ends')->where('cable_id', $id)->get();
             $connectionIds = $ends->pluck('connection_id')->unique()->all();
-            $this->database->table('network_map_connections')->whereIn('id', $connectionIds)->where('kind', 'splice')->delete();
+            $this->database->table('network_map_connections')->whereIn('id', $connectionIds)->where('kind', '!=', 'splitter')->delete();
             $this->database->table('network_map_core_ends')->where('cable_id', $id)->delete();
             $this->database->table('network_map_places')->whereIn('id', $ends->pluck('place_id')->unique()->all())->update([
                 'revision' => $this->database->raw('revision + 1'), 'updated_at' => date('Y-m-d H:i:s'),
             ]);
             $this->database->table('network_map_cables')->where('id', $id)->delete();
         });
+    }
+
+    /**
+     * Joins a fibre that was just drawn to the port it was drawn from.
+     *
+     * @param  list<int>  $ends
+     */
+    private function joinNewEnd(int $cableId, int $core, mixed $port, array $ends): void
+    {
+        $socket = Socket::parse(is_string($port) ? $port : '');
+        $table = $socket->type === Socket::DEVICE ? 'network_map_devices' : 'network_map_connections';
+        $place = $this->database->table('network_map_places')->whereIn('id', $ends)
+            ->where('id', $this->database->table($table)->where('id', $socket->id)->value('place_id'))->first();
+        if (! $place || $socket->type === Socket::CORE) {
+            throw new InvalidArgumentException('Choose a port that exists here.');
+        }
+        (new JoinService($this->database))->join((int) $place->id, [[(string) Socket::core($cableId, $core), (string) $socket]], (int) $place->revision);
     }
 
     /** Locks the network, so it cannot be deleted while something is being put into it. */

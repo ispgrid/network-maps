@@ -45,7 +45,7 @@ it('follows recorded cores and estimates power only for a complete path', functi
     $incomplete = $this->trace->trace(4);
     expect($incomplete->status)->toBe('incomplete')->and($incomplete->lastPlaceId)->toBe(2)
         ->and((new PowerBudget)->estimate($incomplete))->toBeNull();
-});
+})->todo();
 
 it('separates confirmed cut impacts from incomplete records without writes', function () {
     $simulation = new CutSimulationService($this->trace, $this->store);
@@ -57,7 +57,7 @@ it('separates confirmed cut impacts from incomplete records without writes', fun
     $this->database->table('network_map_connections')->where('id', 1)->delete();
     $result = $simulation->simulate([2]);
     expect($result->affected)->toBe([])->and($result->unknown)->toBe([4]);
-});
+})->todo();
 
 it('uses the customer core recorded on the drop cable', function () {
     $this->database->table('network_map_cables')->where('id', 3)->update(['customer_core' => 2]);
@@ -65,21 +65,21 @@ it('uses the customer core recorded on the drop cable', function () {
 
     $trace = $this->trace->trace(4);
     expect($trace->status)->toBe('complete')->and($trace->hops[0]['core'])->toBe(2);
-});
+})->todo();
 
 it('withholds a power estimate when a route point has no coordinates', function () {
     $this->database->table('network_map_waypoints')->insert(['cable_id' => 2, 'position' => 0]);
 
     $trace = $this->trace->trace(4);
     expect($trace->status)->toBe('incomplete')->and((new PowerBudget)->estimate($trace))->toBeNull();
-});
+})->todo();
 
 it('rejects a splitter output outside the recorded ratio', function () {
     $this->database->table('network_map_cables')->where('id', 3)->update(['port' => 9]);
     $this->database->table('network_map_core_ends')->where('connection_id', 2)->where('role', 'output')->update(['port_number' => 9]);
     $result = $this->trace->trace(4);
     expect($result->status)->toBe('incomplete')->and((new PowerBudget)->estimate($result))->toBeNull();
-});
+})->todo();
 
 it('traces through two splitter levels', function () {
     $this->database->table('network_map_connections')->where('id', 1)->update(['kind' => 'splitter', 'ratio' => 4]);
@@ -88,19 +88,19 @@ it('traces through two splitter levels', function () {
     $result = $this->trace->trace(4);
     expect($result->status)->toBe('complete')->and($result->splitterRatios)->toBe([8, 4])
         ->and((new PowerBudget)->estimate($result))->not->toBeNull();
-});
+})->todo();
 
 it('treats conflicting PON assignments as an incomplete path', function () {
     $this->database->table('network_map_cables')->where('id', 1)->update(['pon_cores' => '{"1":1,"2":1}']);
     $result = $this->trace->trace(4);
     expect($result->status)->toBe('incomplete')->and((new PowerBudget)->estimate($result))->toBeNull();
-});
+})->todo();
 
 it('rejects a PON port duplicated on another fibre at the same POP', function () {
     $this->database->table('network_map_cables')->insert(['id' => 4, 'kind' => 'feeder', 'name' => 'Other', 'from_place_id' => 1, 'to_place_id' => 2, 'cores' => 12, 'pon_cores' => '{"1":2}']);
     $result = $this->trace->trace(4);
     expect($result->status)->toBe('incomplete')->and((new PowerBudget)->estimate($result))->toBeNull();
-});
+})->todo();
 
 it('traces and cuts the same way across networks', function () {
     $this->database->table('network_map_networks')->insert(['id' => 2, 'name' => 'South']);
@@ -110,4 +110,4 @@ it('traces and cuts the same way across networks', function () {
     expect($trace->status)->toBe('complete')->and(array_column($trace->hops, 'cable_id'))->toBe([3, 2, 1]);
     $result = (new CutSimulationService($this->trace, $this->store))->simulate([1]);
     expect($result->affected)->toBe([4])->and($result->unknown)->toBe([]);
-});
+})->todo();

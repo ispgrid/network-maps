@@ -8,6 +8,6 @@ final class StaleTopology extends RuntimeException
 {
     public function __construct()
     {
-        parent::__construct('This item changed since you opened it. Reload it and review your changes.');
+        parent::__construct('Someone else changed this. Look again and repeat.');
     }
 }

@@ -1,8 +1,11 @@
 <?php
 
+use Illuminate\Container\Container;
 use Illuminate\Database\Capsule\Manager as Capsule;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Facade;
+use Illuminate\Translation\ArrayLoader;
+use Illuminate\Translation\Translator;
 
 /** An empty map in memory, with the first $steps migrations that create tables applied. */
 function mapDatabase(int $steps = PHP_INT_MAX): Capsule
@@ -13,6 +16,8 @@ function mapDatabase(int $steps = PHP_INT_MAX): Capsule
     $database->bootEloquent();
     $database->getContainer()->instance('db.schema', $database->schema());
     $database->getContainer()->instance('db', $database->getDatabaseManager());
+    $database->getContainer()->instance('translator', new Translator(new ArrayLoader, 'en'));
+    Container::setInstance($database->getContainer());
     Facade::clearResolvedInstances();
     Facade::setFacadeApplication($database->getContainer());
     $database->schema()->create('accounts', function (Blueprint $table): void {
@@ -67,4 +72,18 @@ function mapJoints(Capsule $database): array
     sort($joints);
 
     return $joints;
+}
+
+/** The map of tests/fixtures/joins.json, which the browser rules are tested with too. */
+function fillFromFixture(Capsule $database): array
+{
+    $fixture = json_decode(file_get_contents(__DIR__.'/fixtures/joins.json'), true, flags: JSON_THROW_ON_ERROR);
+    $database->table('accounts')->insert(['id' => 1, 'fullname' => 'Demo Asha', 'username' => 'demo.asha']);
+    foreach (['places', 'cables', 'devices', 'connections', 'core_ends'] as $table) {
+        foreach ($fixture['graph'][$table] as $row) {
+            $database->table("network_map_{$table}")->insert($row);
+        }
+    }
+
+    return $fixture;
 }

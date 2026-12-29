@@ -1,0 +1,77 @@
+{
+    "graph": {
+        "networks": [{"id": 1, "name": "Main network", "revision": 1}],
+        "places": [
+            {"id": 1, "network_id": 1, "kind": "pop", "name": "Demo POP", "latitude": 21.15, "longitude": 79.08, "mounted_on_id": null, "account_id": null, "revision": 1},
+            {"id": 2, "network_id": 1, "kind": "closure", "name": "JC-01", "latitude": 21.15, "longitude": 79.09, "mounted_on_id": null, "account_id": null, "revision": 1},
+            {"id": 3, "network_id": 1, "kind": "splitter", "name": "FDB-01", "latitude": 21.15, "longitude": 79.1, "mounted_on_id": null, "account_id": null, "revision": 1},
+            {"id": 4, "network_id": 1, "kind": "customer", "name": "Demo Asha", "latitude": 21.151, "longitude": 79.1, "mounted_on_id": null, "account_id": 1, "revision": 1},
+            {"id": 6, "network_id": 1, "kind": "closure", "name": "JC-02", "latitude": 21.16, "longitude": 79.08, "mounted_on_id": null, "account_id": null, "revision": 1}
+        ],
+        "cables": [
+            {"id": 1, "name": "Feeder A", "kind": "feeder", "from_place_id": 1, "to_place_id": 2, "cores": 12, "customer_core": 1, "revision": 1},
+            {"id": 2, "name": "Feeder B", "kind": "feeder", "from_place_id": 1, "to_place_id": 6, "cores": 12, "customer_core": 1, "revision": 1},
+            {"id": 3, "name": "Dist A", "kind": "distribution", "from_place_id": 2, "to_place_id": 3, "cores": 6, "customer_core": 1, "revision": 1},
+            {"id": 4, "name": "", "kind": "drop", "from_place_id": 3, "to_place_id": 4, "cores": 1, "customer_core": 1, "revision": 1}
+        ],
+        "waypoints": [],
+        "connections": [
+            {"id": 1, "place_id": 2, "kind": "splitter", "ratio": 4},
+            {"id": 2, "place_id": 2, "kind": "splitter", "ratio": 8},
+            {"id": 3, "place_id": 3, "kind": "splitter", "ratio": 8},
+            {"id": 4, "place_id": 1, "kind": "patch", "ratio": null},
+            {"id": 5, "place_id": 1, "kind": "patch", "ratio": null},
+            {"id": 6, "place_id": 1, "kind": "patch", "ratio": null}
+        ],
+        "devices": [
+            {"id": 1, "place_id": 1, "kind": "liu", "name": "LIU 1", "rack": "Rack 1", "ports": 12, "inputs": 0, "settings": null},
+            {"id": 2, "place_id": 1, "kind": "olt", "name": "OLT 1", "rack": "Rack 1", "ports": 8, "inputs": 4, "settings": "{\"vlans\":{\"1\":\"100, 200\"}}"},
+            {"id": 3, "place_id": 1, "kind": "switch", "name": "Switch 1", "rack": null, "ports": 8, "inputs": 0, "settings": null},
+            {"id": 4, "place_id": 1, "kind": "switch", "name": "Switch 2", "rack": null, "ports": 8, "inputs": 0, "settings": null},
+            {"id": 5, "place_id": 1, "kind": "liu", "name": "LIU 2", "rack": null, "ports": 12, "inputs": 0, "settings": null}
+        ],
+        "core_ends": [
+            {"id": 1, "connection_id": 4, "place_id": 1, "cable_id": 1, "core_number": 1, "role": null, "port_number": null, "device_id": null, "socket": null, "socket_number": null, "splitter_id": null},
+            {"id": 2, "connection_id": 4, "place_id": 1, "cable_id": null, "core_number": null, "role": null, "port_number": null, "device_id": 1, "socket": "back", "socket_number": 1, "splitter_id": null},
+            {"id": 3, "connection_id": 5, "place_id": 1, "cable_id": null, "core_number": null, "role": null, "port_number": null, "device_id": 1, "socket": "front", "socket_number": 1, "splitter_id": null},
+            {"id": 4, "connection_id": 5, "place_id": 1, "cable_id": null, "core_number": null, "role": null, "port_number": null, "device_id": 2, "socket": "pon", "socket_number": 1, "splitter_id": null},
+            {"id": 5, "connection_id": 6, "place_id": 1, "cable_id": null, "core_number": null, "role": null, "port_number": null, "device_id": 2, "socket": "in", "socket_number": 1, "splitter_id": null},
+            {"id": 6, "connection_id": 6, "place_id": 1, "cable_id": null, "core_number": null, "role": null, "port_number": null, "device_id": 3, "socket": "port", "socket_number": 1, "splitter_id": null}
+        ]
+    },
+    "pairs": [
+        {"why": "two cables in a closure", "place": 2, "a": "c1.2", "b": "c3.2", "ok": true},
+        {"why": "one cable to itself", "place": 2, "a": "c1.2", "b": "c1.3", "ok": false},
+        {"why": "a core to a splitter input", "place": 2, "a": "c1.2", "b": "s1.in", "ok": true},
+        {"why": "a splitter port to a core", "place": 2, "a": "s1.2", "b": "c3.3", "ok": true},
+        {"why": "a splitter that feeds another", "place": 2, "a": "s1.1", "b": "s2.in", "ok": true},
+        {"why": "a splitter to itself", "place": 2, "a": "s1.1", "b": "s1.in", "ok": false},
+        {"why": "two splitter ports", "place": 2, "a": "s1.1", "b": "s2.1", "ok": false},
+        {"why": "two splitter inputs", "place": 2, "a": "s1.in", "b": "s2.in", "ok": false},
+        {"why": "a core into the splitter of a box", "place": 3, "a": "c3.1", "b": "s3.in", "ok": true},
+        {"why": "a drop on a port", "place": 3, "a": "c4.1", "b": "s3.1", "ok": true},
+        {"why": "a core straight to a drop in a box", "place": 3, "a": "c3.2", "b": "c4.1", "ok": true},
+        {"why": "a core to an LIU port", "place": 1, "a": "c1.3", "b": "d1.port.3", "ok": true},
+        {"why": "a core straight to a PON", "place": 1, "a": "c1.3", "b": "d2.pon.3", "ok": true},
+        {"why": "two cables in a POP", "place": 1, "a": "c1.3", "b": "c2.3", "ok": true},
+        {"why": "a core to an OLT input", "place": 1, "a": "c1.3", "b": "d2.in.2", "ok": false},
+        {"why": "a core to a switch", "place": 1, "a": "c1.3", "b": "d3.port.3", "ok": false},
+        {"why": "a second fibre at the back of an LIU port", "place": 1, "a": "c2.5", "b": "d1.port.1", "ok": false},
+        {"why": "a second patch cord at the front of an LIU port", "place": 1, "a": "d1.port.1", "b": "d2.pon.4", "ok": false},
+        {"why": "an LIU port to a PON", "place": 1, "a": "d1.port.2", "b": "d2.pon.4", "ok": true},
+        {"why": "an LIU port to a switch", "place": 1, "a": "d1.port.2", "b": "d3.port.4", "ok": true},
+        {"why": "two LIU ports", "place": 1, "a": "d1.port.2", "b": "d5.port.2", "ok": false},
+        {"why": "an OLT input to a switch", "place": 1, "a": "d2.in.2", "b": "d3.port.4", "ok": true},
+        {"why": "an OLT input to its own PON", "place": 1, "a": "d2.in.2", "b": "d2.pon.4", "ok": false},
+        {"why": "two switches", "place": 1, "a": "d3.port.4", "b": "d4.port.4", "ok": true},
+        {"why": "two ports of one switch", "place": 1, "a": "d3.port.4", "b": "d3.port.5", "ok": false},
+        {"why": "a core that is in use", "place": 1, "a": "c1.1", "b": "d1.port.5", "ok": false},
+        {"why": "a PON that is in use", "place": 1, "a": "c1.3", "b": "d2.pon.1", "ok": false},
+        {"why": "an OLT input that is in use", "place": 1, "a": "d2.in.1", "b": "d4.port.2", "ok": false},
+        {"why": "a core the cable does not have", "place": 1, "a": "c1.13", "b": "d1.port.3", "ok": false},
+        {"why": "a port the LIU does not have", "place": 1, "a": "c1.3", "b": "d1.port.13", "ok": false},
+        {"why": "a PON the OLT does not have", "place": 1, "a": "c1.3", "b": "d2.pon.9", "ok": false},
+        {"why": "a cable that does not end here", "place": 1, "a": "c3.1", "b": "d1.port.3", "ok": false},
+        {"why": "a splitter in another place", "place": 1, "a": "c1.3", "b": "s1.in", "ok": false}
+    ]
+}
