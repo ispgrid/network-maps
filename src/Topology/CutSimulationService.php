@@ -9,22 +9,18 @@ final class CutSimulationService
     /** @param list<int> $cutCableIds */
     public function simulate(array $cutCableIds): CutResult
     {
-        $graph = $this->store->snapshot();
+        $graph = Graph::from($this->store->snapshot());
         $cuts = array_map('intval', array_values(array_unique($cutCableIds)));
         $affected = [];
         $unknown = [];
-        foreach ($graph['places'] as $place) {
+        foreach ($graph->places() as $id => $place) {
             if ($place['kind'] !== 'customer') {
                 continue;
             }
-            $id = (int) $place['id'];
-            $before = $this->trace->trace($id, [], $graph);
-            if ($before->status !== 'complete') {
+            $trace = $this->trace->trace($id, [], $graph);
+            if ($trace->status !== 'complete') {
                 $unknown[] = $id;
-
-                continue;
-            }
-            if ($this->trace->trace($id, $cuts, $graph)->status === 'cut') {
+            } elseif (array_intersect(array_column($trace->hops, 'cable_id'), $cuts)) {
                 $affected[] = $id;
             }
         }
