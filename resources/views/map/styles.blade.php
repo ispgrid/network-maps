@@ -56,7 +56,8 @@
 .nm-draft{stroke:var(--nm-text)}
 .nm-marker.leaflet-marker-icon{display:grid;place-items:center}
 .nm-pin{width:20px;height:20px;border:3px solid #fff;border-radius:50%;background:#16a34a;box-shadow:0 1px 5px #0008}
-.nm-pin.pop,.nm-pin.closure,.nm-pin.splitter{display:grid;place-items:center;width:34px;height:34px;border-radius:9px;color:#fff;font-size:11px;font-weight:800}
+.nm-pin.pop,.nm-pin.closure,.nm-pin.splitter,.nm-pin.chamber{display:grid;place-items:center;width:34px;height:34px;border-radius:9px;color:#fff;font-size:11px;font-weight:800}
+.nm-pin.chamber{background:#57534e}.nm-under{stroke:#57534e}.dark .nm-under{stroke:#a8a29e}
 .nm-pin.pop{background:#15803d}.nm-pin.closure{background:#334155}.nm-pin.splitter{background:#b45309}
 .nm-pin.pole{width:15px;height:15px;background:#6b8571}
 .nm-pin.end{width:16px;height:16px;border-color:#334155;background:#fff}
@@ -87,7 +88,7 @@
 .nm-title h2{font-size:20px;font-weight:800;line-height:1.2;overflow-wrap:anywhere}
 .nm-title p{color:var(--nm-muted);font-size:14px}
 .nm-badge{display:grid;place-items:center;width:38px;height:38px;flex:none;border-radius:10px;background:#334155;color:#fff;font-size:12px;font-weight:800}
-.nm-badge.pop{background:#15803d}.nm-badge.splitter{background:#b45309}.nm-badge.customer{border-radius:50%;background:#15803d}.nm-badge.pole,.nm-badge.end{background:#526d58}.nm-badge.cable{background:#2563eb}.nm-badge.cut{background:#b91c1c}.nm-badge.off{background:#737373}
+.nm-badge.chamber{background:#57534e}.nm-badge.pop{background:#15803d}.nm-badge.splitter{background:#b45309}.nm-badge.customer{border-radius:50%;background:#15803d}.nm-badge.pole,.nm-badge.end{background:#526d58}.nm-badge.cable{background:#2563eb}.nm-badge.cut{background:#b91c1c}.nm-badge.off{background:#737373}
 .nm-round{display:grid;place-items:center;width:42px;height:42px;flex:none;padding:0;border:0;border-radius:10px;background:none}
 .nm .nm-round{color:var(--nm-muted)}
 .nm .nm-round:hover{background:var(--nm-soft);color:var(--nm-text)}
@@ -101,6 +102,7 @@
 .nm-strip .full{border:0;background:#15803d;color:#fff}
 .nm-strip .off{background:#666}
 .nm-row{display:flex;align-items:center;gap:9px}
+.nm-row>span{min-width:0}.nm-row small{display:block}
 .nm-big{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
 .nm-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:46px;padding:0 16px;border:1px solid var(--nm-line);border-radius:11px;background:var(--nm-bg);font-weight:700}
 .nm-big .nm-btn{flex:1}
@@ -215,6 +217,8 @@ form .nm-alert,.nm-tiles+.nm-alert{margin-top:12px}
 .nm-tiles button:hover small,.nm-tiles [aria-pressed=true] small{color:inherit}
 .nm-field{display:block;margin-top:13px;color:var(--nm-muted)}
 .nm-field input,.nm-field select{display:block;width:100%;min-height:46px;margin-top:5px;padding:9px 11px;border:1px solid var(--nm-field);border-radius:10px;background:var(--nm-bg);color:var(--nm-text);font:inherit;font-size:16px}
+.nm-tick{display:flex;align-items:center;gap:10px;min-height:44px;margin-top:10px;font-weight:700;cursor:pointer}
+.nm-tick input{width:22px;height:22px;accent-color:var(--nm-green)}
 .nm-chips{display:flex;flex-wrap:wrap;gap:7px;margin-top:5px}
 .nm .nm-chips button{flex:1 0 auto;min-width:52px;min-height:44px;padding:0 10px;border:1.5px solid var(--nm-line);border-radius:10px;background:none;color:var(--nm-text);font-weight:700}
 .nm .nm-chips [aria-pressed=true]{border-color:var(--nm-green);background:var(--nm-mint);color:var(--nm-mint-text)}

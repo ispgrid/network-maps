@@ -161,6 +161,15 @@ final class MapPage extends Component
     }
 
     /** @return array{result: mixed, error: ?string, stale: bool} */
+    public function saveSpare(int $cableId, int $placeId, float $metres, int $revision): array
+    {
+        $this->authorize(Abilities::EDIT);
+        $this->authorizeCustomerCables([$cableId]);
+
+        return $this->attempt(fn () => app(TopologyStore::class)->saveSpare($cableId, $placeId, $metres, $revision));
+    }
+
+    /** @return array{result: mixed, error: ?string, stale: bool} */
     public function deleteCable(int $id, int $revision): array
     {
         $this->authorize(Abilities::EDIT);

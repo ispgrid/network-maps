@@ -50,7 +50,7 @@ final class CableCutInService
             }
             $firstSlack = round((float) $cable->slack_metres * $firstLength / $total, 2);
             $base = [
-                'kind' => $cable->kind, 'cores' => $cable->cores, 'customer_core' => $cable->customer_core, 'notes' => $cable->notes,
+                'kind' => $cable->kind, 'cores' => $cable->cores, 'customer_core' => $cable->customer_core, 'notes' => $cable->notes, 'underground' => $cable->underground,
                 'created_at' => date('Y-m-d H:i:s'), 'updated_at' => date('Y-m-d H:i:s'),
             ];
             $first = (int) $this->database->table('network_map_cables')->insertGetId($base + [
@@ -112,7 +112,7 @@ final class CableCutInService
                 }
             }
             if ($index === null) {
-                throw new InvalidArgumentException('The fibre does not pass this pole.');
+                throw new InvalidArgumentException('The fibre does not pass here.');
             }
             $before = array_slice($route, 0, $index);
             $after = array_slice($route, $index + 1);

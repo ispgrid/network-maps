@@ -24,9 +24,12 @@ const ICONS = {
     note: 'M19.5 14.25v-2.6a3.4 3.4 0 0 0-3.4-3.4h-1.5a1.1 1.1 0 0 1-1.1-1.1V5.6a3.4 3.4 0 0 0-3.4-3.4H8.25m0 12.8h7.5m-7.5 3H12M10.5 2.25H5.6c-.6 0-1.1.5-1.1 1.1v17.3c0 .6.5 1.1 1.1 1.1h12.8c.6 0 1.1-.5 1.1-1.1V11.25a9 9 0 0 0-9-9Z',
     bin: 'm14.7 9-.3 9m-4.8 0L9.3 9m10-3.2-1.1 13.9a2.2 2.2 0 0 1-2.3 2H8.1a2.2 2.2 0 0 1-2.3-2L4.8 5.8m14.4 0a48 48 0 0 0-14.4 0m-1.1.2 1.1-.2m14.4 0 1.1.2M15.7 5.4v-.9c0-1.2-.9-2.2-2-2.2a52 52 0 0 0-3.4 0c-1.1 0-2 1-2 2.2v.9',
 };
-const KINDS = {pop: ['POP', 'POP'], pole: ['Pole', 'P'], closure: ['Joint closure', 'JC'], splitter: ['Splitter box', 'FDB'], customer: ['Customer', ''], end: ['Loose cable end', '']};
+const KINDS = {pop: ['POP', 'POP'], pole: ['Pole', 'P'], chamber: ['Underground chamber', 'CH'], closure: ['Joint closure', 'JC'], splitter: ['Splitter box', 'FDB'], customer: ['Customer', ''], end: ['Loose cable end', '']};
 const CABLES = {feeder: 'Feeder', distribution: 'Distribution', drop: 'Drop'};
 const STATUS = {1: 'Active', 2: 'Inactive', 3: 'Suspended', 4: 'Terminated'};
+/** What a cable can pass, and what a closure or splitter box can be mounted on. */
+const isHolder = place => ['pole', 'chamber'].includes(place?.kind);
+const seat = place => `${place.kind === 'pole' ? 'on' : 'in'} ${place.name}`;
 const HAS_PAGE = ['closure', 'splitter', 'pop'];
 
 /** Makes an element. Children that are text go in as text, never as HTML. Empty children are left out. */
@@ -58,6 +61,8 @@ const quiet = (...text) => el('span', {class: 'nm-quiet'}, text);
 const alertBox = (text = '', look = '') => el('div', {class: `nm-alert ${look}`, role: 'alert', hidden: !text}, text);
 const field = (label, value = '', more = {}) => { const input = el('input', {autocomplete: 'off', ...more}); input.value = value ?? ''; return {input, box: el('label', {class: 'nm-field'}, label, input)}; };
 const chooser = (label, entries, value) => { const input = el('select', {}, entries.map(([id, text]) => el('option', {value: id}, text))); input.value = String(value); return {input, box: el('label', {class: 'nm-field'}, label, input)}; };
+
+const tick = (label, on = false) => { const input = el('input', {type: 'checkbox'}); input.checked = !!Number(on); return {input, box: el('label', {class: 'nm-tick'}, input, label)}; };
 
 /** The colour of a core. White and black get a ring, so they show in both themes. */
 const ringOf = number => [6, 8].includes((number - 1) % 12 + 1) ? 'var(--nm-field)' : NetworkView.core(number, 1).hex;

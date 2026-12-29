@@ -1,11 +1,11 @@
 // The map itself: places, cables, names, networks, and what is being drawn.
 const layers = {areas: null, cables: null, places: null, labels: null, draft: null, plates: null};
 const LINES = {feeder: '#2563eb', distribution: '#ea850c', drop: '#0d9488'};
-const PINS = {pop: 'POP', closure: 'JC', splitter: 'FDB'};
+const PINS = {pop: 'POP', closure: 'JC', splitter: 'FDB', chamber: 'CH'};
 const isDark = () => document.documentElement.classList.contains('dark');
 let shownPlaces = new Set(), drawnZoom = '';
 
-/** Zoomed out, the Full network leaves out customers, drops and poles. */
+/** Zoomed out, the Full network leaves out customers, drops, poles and chambers. */
 const zoomedOut = () => ui.network === null && map.getZoom() < DETAIL_ZOOM;
 const zoomLook = () => `${zoomedOut()} ${map.getZoom() >= DETAIL_ZOOM} ${map.getZoom() >= 18}`;
 
@@ -45,6 +45,7 @@ function drawCable(cable, {view, far, kept, traced, cut, dimmed}) {
     if (points.length < 2) return;
     const drop = cable.kind === 'drop';
     if (chosen) L.polyline(points, {color: '#22c55e', weight: 15, opacity: .55, interactive: false}).addTo(layers.cables);
+    if (Number(cable.underground)) L.polyline(points, {className: 'nm-under', weight: drop ? 10 : 12, opacity: faded || (dimmed && !traced) ? .35 : 1, interactive: false}).addTo(layers.cables);
     L.polyline(points, {color: cut ? '#dc2626' : traced ? '#a855f7' : LINES[cable.kind], opacity: faded || (dimmed && !traced) ? .35 : 1, weight: traced ? 8 : drop ? 3.5 : 5, dashArray: cut ? '3 11' : drop && !traced ? '6 6' : null, interactive: false}).addTo(layers.cables);
     // A wide line that is not seen, so a thumb can hit a thin cable.
     L.polyline(points, {className: 'nm-hit', weight: 24, opacity: 0, bubblingMouseEvents: false}).on('click', event => tapCable(cable, event.latlng)).addTo(layers.cables);
@@ -60,9 +61,9 @@ const label = (spot, text, look) => L.marker(spot, {interactive: false, keyboard
 function drawPlace(place, {view, far, kept, mark}) {
     const id = Number(place.id), {kind} = place, faded = view.fadedPlaces.has(id), big = kind in PINS, zoom = map.getZoom();
     if (!faded && !view.places.has(id)) return;
-    if (far && ['customer', 'pole'].includes(kind) && !kept.has(id)) return;
-    // A pole that carries equipment is under it. Drawing a cable still finds it.
-    if (kind === 'pole' && mountedOn(place).length && !kept.has(id)) return;
+    if (far && ['customer', 'pole', 'chamber'].includes(kind) && !kept.has(id)) return;
+    // A pole or chamber with equipment is under it. Drawing a cable still finds it.
+    if (isHolder(place) && mountedOn(place).length && !kept.has(id)) return;
     shownPlaces.add(id);
     const chosen = [ui.card?.place, ui.trace?.place, ui.found?.reading.place, ui.mode?.from].some(other => Number(other) === id);
     const pin = el('div', {class: `nm-pin ${kind} ${mark || (kind === 'customer' && !isActive(place) ? 'inactive' : '')} ${chosen ? 'chosen' : ''}`}, PINS[kind] ?? '');

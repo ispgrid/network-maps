@@ -13,7 +13,7 @@ function formDialog(title, fields, label, run, {danger = false} = {}) {
 
 function addDialog() {
     const tile = (kind, text, run) => el('button', {type: 'button', click: () => { closeDialog(); run(); }}, badge(kind), el('small', {}, text));
-    dialog('Add to the map', el('div', {class: 'nm-tiles'}, ['pole', 'closure', 'splitter', 'pop'].map(kind => tile(kind, KINDS[kind][0], () => startPlace(kind))), canSeeCustomers && tile('customer', 'Customer', customerDialog), tile('cable', 'Cable', () => startDrawing())));
+    dialog('Add to the map', el('div', {class: 'nm-tiles'}, ['pole', 'chamber', 'closure', 'splitter', 'pop'].map(kind => tile(kind, KINDS[kind][0], () => startPlace(kind))), canSeeCustomers && tile('customer', 'Customer', customerDialog), tile('cable', 'Cable', () => startDrawing())));
 }
 
 /** Finds the account that is to be put on the map. */
@@ -34,7 +34,7 @@ function customerDialog() {
 function placeDialog(place) {
     const customer = place.kind === 'customer', name = field('Name', place.name, {maxlength: 120, required: true}), latitude = field('Latitude', place.latitude, {inputmode: 'decimal'}), longitude = field('Longitude', place.longitude, {inputmode: 'decimal'}), mounted = place.mounted_on_id;
     formDialog(`Edit ${lower(KINDS[place.kind][0])}`, [customer ? el('p', {class: 'nm-quiet'}, `${place.name}. The name comes from the customer's account.`) : name.box,
-        mounted ? el('p', {class: 'nm-quiet'}, `It stands where ${placeOf(mounted)?.name ?? 'its pole'} stands.`) : el('details', {class: 'nm-details', open: customer}, el('summary', {}, 'Position'), latitude.box, longitude.box)], 'Save',
+        mounted ? el('p', {class: 'nm-quiet'}, `It is where ${placeOf(mounted)?.name ?? 'its pole'} is.`) : el('details', {class: 'nm-details', open: customer}, el('summary', {}, 'Position'), latitude.box, longitude.box)], 'Save',
     alert => change('Saved', () => send('savePlace', {kind: place.kind, name: customer ? place.name : name.input.value, latitude: latitude.input.value, longitude: longitude.input.value, account_id: place.account_id, mounted_on_id: mounted}, Number(place.id), Number(place.revision)), null, {alert}));
 }
 function moveDialog(place) {
@@ -50,9 +50,13 @@ function deletePlaceDialog(place) {
 
 function cableDialog(cable) {
     const name = field('Name', cable.name, {maxlength: 120}), kind = choices('Type', Object.entries(CABLES), cable.kind), metres = {type: 'number', min: 0, step: '0.01'}, cores = field('Number of cores', cable.cores, {type: 'number', min: 1, max: 288, required: true});
-    const slack = field('Extra slack, metres', cable.slack_metres, metres), from = field(`Loop at ${placeOf(cable.from_place_id)?.name}, metres`, cable.loop_from_metres, metres), to = field(`Loop at ${placeOf(cable.to_place_id)?.name}, metres`, cable.loop_to_metres, metres);
-    formDialog('Edit cable', [name.box, kind.box, cores.box, el('details', {class: 'nm-details'}, el('summary', {}, 'Loops and slack'), from.box, to.box, slack.box)], 'Save',
-        alert => change('Cable saved', () => send('saveCable', {name: name.input.value, kind: kind.value, from_place_id: Number(cable.from_place_id), to_place_id: Number(cable.to_place_id), cores: Number(cores.input.value), slack_metres: slack.input.value || 0, loop_from_metres: from.input.value || 0, loop_to_metres: to.input.value || 0}, Number(cable.id), Number(cable.revision)), null, {alert}));
+    const slack = field('Extra slack, metres', cable.slack_metres, metres), under = tick('Underground', cable.underground), from = field(`Loop at ${placeOf(cable.from_place_id)?.name}, metres`, cable.loop_from_metres, metres), to = field(`Loop at ${placeOf(cable.to_place_id)?.name}, metres`, cable.loop_to_metres, metres);
+    formDialog('Edit cable', [name.box, kind.box, cores.box, under.box, el('details', {class: 'nm-details'}, el('summary', {}, 'Loops and slack'), from.box, to.box, slack.box)], 'Save',
+        alert => change('Cable saved', () => send('saveCable', {name: name.input.value, kind: kind.value, from_place_id: Number(cable.from_place_id), to_place_id: Number(cable.to_place_id), cores: Number(cores.input.value), underground: under.input.checked, slack_metres: slack.input.value || 0, loop_from_metres: from.input.value || 0, loop_to_metres: to.input.value || 0}, Number(cable.id), Number(cable.revision)), null, {alert}));
+}
+function spareDialog(cable, place) {
+    const before = spareAt(cable, place), metres = field('Spare cable coiled here, metres', before || '', {type: 'number', inputmode: 'decimal', min: 0, step: '0.01'}), save = value => send('saveSpare', Number(cable.id), Number(place.id), value, Number(cableOf(cable.id).revision));
+    formDialog(Sockets.cableName(graph, cable), [el('p', {class: 'nm-quiet'}, `${upper(seat(place))}. It counts when you look for a break.`), metres.box], 'Save', alert => change('Spare cable saved', () => save(Number(metres.input.value)), () => save(before), {alert}));
 }
 function deleteCableDialog(cable) {
     const count = Sockets.customersOn(graph, `k${cable.id}`);

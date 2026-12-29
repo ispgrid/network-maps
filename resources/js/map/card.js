@@ -18,7 +18,7 @@ function moreButton(name, entries) {
 }
 function closeMore() { root.querySelectorAll('.nm-more .nm-menu').forEach(menu => { menu.previousElementSibling?.setAttribute('aria-expanded', 'false'); menu.remove(); }); }
 
-const about = place => KINDS[place.kind][0] + (place.mounted_on_id && placeOf(place.mounted_on_id) ? ` on ${placeOf(place.mounted_on_id).name}` : '') + (ui.network === Number(place.network_id) ? '' : `, ${networkName(Number(place.network_id))}`);
+const about = place => KINDS[place.kind][0] + (place.mounted_on_id && placeOf(place.mounted_on_id) ? ` ${seat(placeOf(place.mounted_on_id))}` : '') + (ui.network === Number(place.network_id) ? '' : `, ${networkName(Number(place.network_id))}`);
 
 function openCard(card) {
     ui.card = card;
@@ -86,13 +86,16 @@ function placeCard(place) {
             el('div', {class: 'nm-quiet'}, [`${plural(ends.length, 'fibre')} out`, `${plural(used, 'PON')} in use`, canSeeCustomers && plural(customers, 'customer')].filter(Boolean).join(', ')), noteLine({place: id})),
         actions(button('Open POP', () => openPage(id), 'key'))];
     }
-    if (place.kind === 'pole') {
-        const passing = graph.waypoints.filter(item => Number(item.pole_id) === id).length;
-        return [title(), el('div', {class: 'nm-facts'}, el('div', {class: 'nm-quiet'}, `${plural(passing, 'fibre')} ${passing === 1 ? 'passes' : 'pass'} this pole.`), noteLine({place: id})),
-            canEdit && actions(button('Mount a closure', () => startMount('closure', place)), button('Mount a splitter box', () => startMount('splitter', place)))];
+    if (isHolder(place)) {
+        const passing = graph.cables.filter(cable => waypointsOf(cable).some(item => Number(item.pole_id) === id)), key = `pass.${id}`, few = passing.length > 4 && !ui.open.has(key);
+        return [title(), el('div', {class: 'nm-facts'}, el('div', {class: 'nm-quiet'}, `${plural(passing.length, 'fibre')} ${passing.length === 1 ? 'passes' : 'pass'} ${place.kind === 'pole' ? 'this pole' : 'through this chamber'}.`),
+            (few ? passing.slice(0, 3) : passing).map(cable => el('div', {class: 'nm-row'}, el('span', {class: 'grow'}, Sockets.cableName(graph, cable), el('small', {class: 'nm-quiet'}, spareAt(cable, place) ? `${metresText(spareAt(cable, place))} of spare cable here` : 'No spare cable here')), canEdit && round('edit', `Spare cable of ${Sockets.cableName(graph, cable)}`, () => spareDialog(cable, place)))),
+            few && button(`Show all ${passing.length}`, () => { ui.open.add(key); drawCard(); }, 'small'), noteLine({place: id})),
+            canEdit && actions(button('Add closure', () => startMount('closure', place)), button('Add splitter box', () => startMount('splitter', place)))];
     }
     return [title(), el('div', {class: 'nm-facts'}, ends.map(cable => fibreLine(cable, id)), noteLine({place: id})), canEdit && actions(button('Continue this cable', () => startDrawing(place), 'key'))];
 }
+const spareAt = (cable, place) => Number(waypointsOf(cable).find(item => Number(item.pole_id) === Number(place.id))?.loop_metres ?? 0);
 const actions = (...buttons) => el('div', {class: 'nm-big'}, buttons);
 
 function customerCard(place, title) {
@@ -121,7 +124,7 @@ function cableMenu(cable) {
 function cableCard(cable) {
     const ends = [cable.from_place_id, cable.to_place_id].map(placeOf), inside = NetworkView.cableNetworks(graph, cable);
     const carrying = Array.from({length: Number(cable.cores)}, (_, index) => index + 1).map(number => [number, Sockets.customersOn(graph, `c${cable.id}.${number}`)]).filter(([, count]) => count);
-    return [cardTitle('cable', Sockets.cableName(graph, cable), `${CABLES[cable.kind]}, ${Math.round(cableMetres(cable))} m`, {menu: cableMenu(cable)}),
+    return [cardTitle('cable', Sockets.cableName(graph, cable), `${CABLES[cable.kind]}, ${Math.round(cableMetres(cable))} m${Number(cable.underground) ? ', underground' : ''}`, {menu: cableMenu(cable)}),
         el('div', {class: 'nm-facts'},
             el('div', {}, ends[0]?.name ?? 'Unknown', quiet(' to '), ends[1]?.name ?? 'Unknown'),
             inside.length > 1 && el('div', {class: 'nm-alert'}, `Runs between ${listNames(inside.map(networkName))}. It is one cable, shown in both.`),

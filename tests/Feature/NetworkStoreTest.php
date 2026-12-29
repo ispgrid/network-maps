@@ -10,6 +10,8 @@ use Ispgrid\NetworkMaps\Topology\NetworkStore;
 use Ispgrid\NetworkMaps\Topology\StaleTopology;
 use Ispgrid\NetworkMaps\Topology\TopologyStore;
 
+require_once __DIR__.'/../support.php';
+
 beforeEach(function () {
     $this->database = new Capsule;
     $this->database->addConnection(['driver' => 'sqlite', 'database' => ':memory:', 'prefix' => '', 'foreign_key_constraints' => true]);
@@ -19,6 +21,7 @@ beforeEach(function () {
     $this->database->getContainer()->instance('db', $this->database->getDatabaseManager());
     Facade::clearResolvedInstances();
     Facade::setFacadeApplication($this->database->getContainer());
+    $this->database->schema()->create('users', fn (Blueprint $table) => $table->id());
     $this->database->schema()->create('accounts', function (Blueprint $table): void {
         $table->id();
         $table->softDeletes();
@@ -27,7 +30,9 @@ beforeEach(function () {
     $this->networks = fn () => (require __DIR__.'/../../database/migrations/2026_12_27_000002_add_networks_to_network_maps.php');
     $this->start = function (): void {
         ($this->networks)()->up();
-        (require __DIR__.'/../../database/migrations/2026_12_29_000003_add_equipment_to_network_maps.php')->up();
+        foreach (array_slice(mapMigrations(), 2) as $file) {
+            (require $file)->up();
+        }
         $this->store = new NetworkStore($this->database->getConnection());
         $this->map = new TopologyStore($this->database->getConnection());
         $this->north = (int) $this->store->rename(1, 'North', 1)['id'];
@@ -153,7 +158,7 @@ it('moves a pole with what is mounted on it', function () {
     expect((int) $moved['network_id'])->toBe($this->south)->and((int) $moved['revision'])->toBe(2)
         ->and(($this->networkOf)($closure['id']))->toBe($this->south)
         ->and((int) $this->database->table('network_map_places')->where('id', $closure['id'])->value('revision'))->toBe(2);
-    expect(fn () => $this->map->movePlace($closure['id'], $this->north, 2))->toThrow(InvalidArgumentException::class, 'This equipment follows its pole. Move the pole instead.');
+    expect(fn () => $this->map->movePlace($closure['id'], $this->north, 2))->toThrow(InvalidArgumentException::class, 'This equipment follows what it is mounted on. Move that instead.');
     expect(fn () => $this->map->movePlace($pole['id'], $this->north, 1))->toThrow(StaleTopology::class);
     expect(fn () => $this->map->movePlace($pole['id'], 99, 2))->toThrow(InvalidArgumentException::class, 'This network no longer exists. Choose another.');
 });

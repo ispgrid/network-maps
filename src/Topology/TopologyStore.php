@@ -7,6 +7,9 @@ use InvalidArgumentException;
 
 final class TopologyStore
 {
+    /** What a cable can pass, and what a closure or splitter box can be mounted on. */
+    private const HOLDERS = ['pole', 'chamber'];
+
     public function __construct(private readonly ConnectionInterface $database) {}
 
     /** @return array{networks: list<array<string, mixed>>, places: list<array<string, mixed>>, cables: list<array<string, mixed>>, waypoints: list<array<string, mixed>>, connections: list<array<string, mixed>>, core_ends: list<array<string, mixed>>, devices: list<array<string, mixed>>} */
@@ -31,7 +34,7 @@ final class TopologyStore
     {
         $kind = (string) ($input['kind'] ?? '');
         $name = trim((string) ($input['name'] ?? ''));
-        if (! in_array($kind, ['pop', 'pole', 'closure', 'splitter', 'customer', 'end'], true) || $name === '' || mb_strlen($name) > 120) {
+        if (! in_array($kind, ['pop', 'pole', 'chamber', 'closure', 'splitter', 'customer', 'end'], true) || $name === '' || mb_strlen($name) > 120) {
             throw new InvalidArgumentException('Choose a valid equipment type and name.');
         }
 
@@ -64,8 +67,8 @@ final class TopologyStore
             $network = $current ? (int) $current->network_id : null;
             if ($mounted !== null) {
                 $pole = $this->database->table('network_map_places')->where('id', $mounted)->lockForUpdate()->first();
-                if (! $pole || $pole->kind !== 'pole' || ! in_array($kind, ['closure', 'splitter', 'end'], true)) {
-                    throw new InvalidArgumentException('Choose a valid pole for this equipment.');
+                if (! in_array($pole?->kind, self::HOLDERS, true) || ! in_array($kind, ['closure', 'splitter', 'end'], true)) {
+                    throw new InvalidArgumentException('Choose a pole or chamber for this equipment.');
                 }
                 $lat = $pole->latitude;
                 $lng = $pole->longitude;
@@ -85,7 +88,7 @@ final class TopologyStore
                     $ends = $this->database->table('network_map_places')->where('mounted_on_id', $mounted)
                         ->where('kind', 'end')->lockForUpdate()->get();
                     if ($ends->count() > 1) {
-                        throw new InvalidArgumentException('More than one loose end is on this pole. Resolve them before adding equipment.');
+                        throw new InvalidArgumentException('More than one loose end is here. Resolve them before adding equipment.');
                     }
                     if ($ends->count() === 1) {
                         $endId = (int) $ends->first()->id;
@@ -102,7 +105,7 @@ final class TopologyStore
             } else {
                 $values['revision'] = (int) $current->revision + 1;
                 $this->database->table('network_map_places')->where('id', $id)->update($values);
-                if ($kind === 'pole') {
+                if (in_array($kind, self::HOLDERS, true)) {
                     $this->database->table('network_map_places')->where('mounted_on_id', $id)->update([
                         'latitude' => $lat, 'longitude' => $lng, 'updated_at' => $values['updated_at'],
                         'revision' => $this->database->raw('revision + 1'),
@@ -153,7 +156,7 @@ final class TopologyStore
             $network = $this->existingNetwork($networkId);
             $place = $this->lockedRow('network_map_places', $id, $revision);
             if ($place->mounted_on_id !== null) {
-                throw new InvalidArgumentException('This equipment follows its pole. Move the pole instead.');
+                throw new InvalidArgumentException('This equipment follows what it is mounted on. Move that instead.');
             }
             $this->database->table('network_map_places')->where(fn ($query) => $query->where('id', $id)->orWhere('mounted_on_id', $id))->update([
                 'network_id' => $network, 'revision' => $this->database->raw('revision + 1'), 'updated_at' => date('Y-m-d H:i:s'),
@@ -168,7 +171,7 @@ final class TopologyStore
     {
         return $this->database->transaction(function () use ($input): array {
             $ids = [(int) ($input['from_place_id'] ?? 0), (int) ($input['to_place_id'] ?? 0)];
-            $poles = $this->database->table('network_map_places')->whereIn('id', $ids)->where('kind', 'pole')->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+            $poles = $this->database->table('network_map_places')->whereIn('id', $ids)->whereIn('kind', self::HOLDERS)->orderBy('id')->lockForUpdate()->get()->keyBy('id');
             foreach (['from_place_id', 'to_place_id'] as $column) {
                 $pole = $poles->get((int) ($input[$column] ?? 0));
                 if (! $pole) {
@@ -176,11 +179,11 @@ final class TopologyStore
                 }
                 $ends = $this->database->table('network_map_places')->where('kind', 'end')->where('mounted_on_id', $pole->id)->lockForUpdate()->get();
                 if ($ends->count() > 1) {
-                    throw new InvalidArgumentException('More than one loose end is on this pole. Select the correct end.');
+                    throw new InvalidArgumentException('More than one loose end is here. Select the correct end.');
                 }
                 $end = $ends->first();
                 if (! $end) {
-                    $created = $this->savePlace(['kind' => 'end', 'name' => 'Loose end on '.$pole->name, 'latitude' => $pole->latitude,
+                    $created = $this->savePlace(['kind' => 'end', 'name' => mb_substr('Loose end '.($pole->kind === 'chamber' ? 'in ' : 'on ').$pole->name, 0, 120), 'latitude' => $pole->latitude,
                         'longitude' => $pole->longitude, 'mounted_on_id' => $pole->id]);
                     $input[$column] = $created['id'];
                 } else {
@@ -236,8 +239,8 @@ final class TopologyStore
                 }
                 $pole = isset($point['pole_id']) ? (int) $point['pole_id'] : null;
                 if ($pole !== null) {
-                    if (isset($seen[$pole]) || ! $this->database->table('network_map_places')->where('id', $pole)->where('kind', 'pole')->exists()) {
-                        throw new InvalidArgumentException('Each route pole must exist and appear once.');
+                    if (isset($seen[$pole]) || ! $this->database->table('network_map_places')->where('id', $pole)->whereIn('kind', self::HOLDERS)->exists()) {
+                        throw new InvalidArgumentException('Each pole or chamber on the route must exist and appear once.');
                     }
                     $seen[$pole] = true;
                 }
@@ -251,6 +254,7 @@ final class TopologyStore
             $values = [
                 'name' => $name, 'kind' => $kind, 'from_place_id' => $from, 'to_place_id' => $to,
                 'cores' => $cores, 'customer_core' => $customerCore, 'slack_metres' => $this->distance($input['slack_metres'] ?? ($current->slack_metres ?? 0)),
+                'underground' => (bool) ($input['underground'] ?? $current->underground ?? false),
                 'loop_from_metres' => $this->distance($input['loop_from_metres'] ?? ($current->loop_from_metres ?? 0)),
                 'loop_to_metres' => $this->distance($input['loop_to_metres'] ?? ($current->loop_to_metres ?? 0)),
                 'updated_at' => date('Y-m-d H:i:s'),
@@ -282,7 +286,7 @@ final class TopologyStore
             $place = $this->lockedRow('network_map_places', $id, $revision);
             if ($this->database->table('network_map_places')->where('mounted_on_id', $id)->exists()
                 || $this->database->table('network_map_waypoints')->where('pole_id', $id)->exists()) {
-                throw new InvalidArgumentException('Move equipment and cable routes off this pole first.');
+                throw new InvalidArgumentException('Move equipment and cable routes away from here first.');
             }
             $cables = $this->database->table('network_map_cables')
                 ->where(fn ($query) => $query->where('from_place_id', $id)->orWhere('to_place_id', $id))->lockForUpdate()->get();
@@ -302,6 +306,23 @@ final class TopologyStore
                 }
             }
             $this->database->table('network_map_places')->where('id', $id)->delete();
+        });
+    }
+
+    /** Writes down how much spare cable is coiled at a pole or chamber that the cable passes. */
+    public function saveSpare(int $cableId, int $placeId, float $metres, int $revision): void
+    {
+        $metres = $this->distance($metres);
+        $this->database->transaction(function () use ($cableId, $placeId, $metres, $revision): void {
+            $this->lockedRow('network_map_cables', $cableId, $revision);
+            $here = $this->database->table('network_map_waypoints')->where('cable_id', $cableId)->where('pole_id', $placeId);
+            if (! (clone $here)->exists()) {
+                throw new InvalidArgumentException('This cable does not pass here.');
+            }
+            $here->update(['loop_metres' => $metres]);
+            $this->database->table('network_map_cables')->where('id', $cableId)->update([
+                'revision' => $this->database->raw('revision + 1'), 'updated_at' => date('Y-m-d H:i:s'),
+            ]);
         });
     }
 

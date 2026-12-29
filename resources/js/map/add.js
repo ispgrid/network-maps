@@ -1,7 +1,7 @@
 // What a tap on the map does, and everything that is put on the map: places, cables and routes.
 const PLACE_TEXT = {
-    pole: 'Tap the map where the pole is.', closure: 'Tap the map, a pole or a cable where the closure is.',
-    splitter: 'Tap the map or a pole where the splitter box is.', pop: 'Tap the map where the POP is.',
+    pole: 'Tap the map where the pole is.', chamber: 'Tap the map or a cable where the chamber is.', closure: 'Tap the map, a pole, a chamber or a cable where the closure is.',
+    splitter: 'Tap the map, a pole or a chamber where the splitter box is.', pop: 'Tap the map where the POP is.',
 };
 /** The customer page sent the person here to set one location. They go back there afterwards. */
 let returnTo = null;
@@ -33,7 +33,7 @@ function sayMode(mode) {
     if (mode.type === 'add') return [mode.account ? `Tap the map where ${mode.account.name} is.` : PLACE_TEXT[mode.kind]];
     if (!mode.from) return [zoomedOut() ? 'Tap where the cable starts. Zoom in to see poles and customers.' : 'Tap where the cable starts.'];
     const last = mode.points.at(-1), pole = last?.pole_id && placeOf(last.pole_id), undo = mode.points.length > 0 && button('Undo point', () => { mode.points.pop(); draw(); }, 'small');
-    return [`${mode.points.length ? `${plural(mode.points.length, 'point')} from` : 'From'} ${placeOf(mode.from).name}. Tap the next pole, a bend, or where it ends.`, pole && button(`End at ${pole.name}`, () => { mode.points.pop(); finishCable(pole); }, 'small key'), undo];
+    return [`${mode.points.length ? `${plural(mode.points.length, 'point')} from` : 'From'} ${placeOf(mode.from).name}. Tap the next pole, chamber or bend, or where it ends.`, pole && button(`End at ${pole.name}`, () => { mode.points.pop(); finishCable(pole); }, 'small key'), undo];
 }
 
 /** The question which of two things was meant goes away with the next tap. */
@@ -54,7 +54,7 @@ function tapCable(cable, latlng) {
     const {mode} = ui;
     if (!mode) return openCard({cable: Number(cable.id)});
     if (mode.type === 'cut') return toggleCut(Number(cable.id));
-    if (mode.type === 'add' && ['closure', 'splitter', 'pole'].includes(mode.kind)) return placeForm(nearestOnRoute(cablePoints(cable), latlng));
+    if (mode.type === 'add' && ['closure', 'splitter', 'pole', 'chamber'].includes(mode.kind)) return placeForm(nearestOnRoute(cablePoints(cable), latlng));
     tapMap(latlng);
 }
 function tapPlace(place) {
@@ -63,13 +63,13 @@ function tapPlace(place) {
     if (mode?.type === 'cut') return toast('Tap a cable, not a place.');
     // A pole under its equipment can carry the cable on, so it can be chosen while drawing.
     const spot = map.latLngToContainerPoint(point(place)), underneath = drawing && !(mode.type === 'draw' && !mode.from);
-    const near = graph.places.filter(other => (shownPlaces.has(Number(other.id)) || (underneath && other.kind === 'pole')) && map.latLngToContainerPoint(point(other)).distanceTo(spot) <= 24);
-    const poles = near.filter(other => other.kind === 'pole'), pole = place.kind === 'pole' ? place : poles[0], choices = mode?.type === 'measure' ? near.filter(canMeasure) : mode && mode.type !== 'draw' ? [pole].filter(Boolean) : near;
+    const near = graph.places.filter(other => (shownPlaces.has(Number(other.id)) || (underneath && isHolder(other))) && map.latLngToContainerPoint(point(other)).distanceTo(spot) <= 24);
+    const poles = near.filter(isHolder), pole = isHolder(place) ? place : poles[0], choices = mode?.type === 'measure' ? near.filter(canMeasure) : mode && mode.type !== 'draw' ? [pole].filter(Boolean) : near;
     if (mode?.to && mode.type === 'draw') return;
     if (mode?.type === 'route' && !pole) return tapMap({lat: Number(place.latitude), lng: Number(place.longitude)});
     if (choices.length < 2) return usePlace(choices[0] ?? place);
     const pick = other => { ui.form = null; usePlace(other); };
-    ui.form = {question: true, box: el('div', {}, cardTitleOnly('Which one?', () => { ui.form = null; draw(); }), el('div', {class: 'nm-list'}, choices.map(other => button([badge(other.kind, other.kind === 'customer' && !isActive(other)), el('span', {}, other.name, el('small', {}, drawing && other.kind === 'pole' ? mode.from ? 'The cable goes on from this pole' : 'The cable starts on this pole' : KINDS[other.kind][0]))], () => pick(other)))))};
+    ui.form = {question: true, box: el('div', {}, cardTitleOnly('Which one?', () => { ui.form = null; draw(); }), el('div', {class: 'nm-list'}, choices.map(other => button([badge(other.kind, other.kind === 'customer' && !isActive(other)), el('span', {}, other.name, el('small', {}, drawing && isHolder(other) ? mode.from ? 'The cable goes on from here' : 'The cable starts here' : KINDS[other.kind][0]))], () => pick(other)))))};
     draw();
 }
 const cardTitleOnly = (title, close) => el('div', {class: 'nm-title'}, el('div', {}, el('h2', {}, title)), round('x', 'Close', close));
@@ -77,12 +77,12 @@ function usePlace(place) {
     const {mode} = ui, id = Number(place.id);
     if (!mode) return openCard({place: id});
     if (mode.type === 'measure') return measureAt(place);
-    if (mode.type === 'add') return placeForm({latitude: Number(place.latitude), longitude: Number(place.longitude)}, place.kind === 'pole' && ['closure', 'splitter'].includes(mode.kind) ? place : null);
+    if (mode.type === 'add') return placeForm({latitude: Number(place.latitude), longitude: Number(place.longitude)}, isHolder(place) && ['closure', 'splitter'].includes(mode.kind) ? place : null);
     if (mode.type === 'route') return addRoutePoint({pole_id: id, loop_metres: 0});
     if (mode.to) return;
     if (!mode.from) { mode.from = id; return draw(); }
-    if (id === Number(mode.from)) return toast('The cable starts here. Tap the next pole, a bend, or where it ends.');
-    if (place.kind !== 'pole') return finishCable(place);
+    if (id === Number(mode.from)) return toast('The cable starts here. Tap the next pole, chamber or bend, or where it ends.');
+    if (!isHolder(place)) return finishCable(place);
     if (mode.points.some(item => Number(item.pole_id) === id)) return toast(`${place.name} is already on this route.`);
     mode.points.push({pole_id: id, loop_metres: 0});
     draw();
@@ -132,7 +132,7 @@ function newPlaceForm(mode) {
     const network = networkChooser(ui.network ?? NetworkView.nearest(graph, ...mode.spot));
     const move = () => {
         [latitude.input.value, longitude.input.value] = mode.spot;
-        where.textContent = mode.pole ? `On ${mode.pole.name}. It is in the same network.` : 'Tap another spot to move it.';
+        where.textContent = mode.pole ? `${upper(seat(mode.pole))}. It is in the same network.` : 'Tap another spot to move it.';
         network.box.hidden = !several || !!mode.pole || !!account?.place;
     };
     const save = event => {
@@ -186,12 +186,12 @@ function finishCable(end) {
     const {mode} = ui, from = placeOf(mode.from), ends = [from.kind, end.kind], crossing = NetworkView.linkName(graph, from.id, end.id), alert = alertBox();
     mode.to = Number(end.id);
     const usual = ends.includes('customer') ? 'drop' : ends.includes('pop') ? 'feeder' : 'distribution';
-    const name = field('Name, if you want', crossing.slice(0, 120), {maxlength: 120}), kind = choices('Type', Object.entries(CABLES), usual), cores = field('Number of cores', usual === 'drop' ? 1 : 12, {type: 'number', min: 1, max: 288, required: true});
+    const name = field('Name, if you want', crossing.slice(0, 120), {maxlength: 120}), kind = choices('Type', Object.entries(CABLES), usual), cores = field('Number of cores', usual === 'drop' ? 1 : 12, {type: 'number', min: 1, max: 288, required: true}), under = tick('Underground');
     const back = () => { mode.to = null; ui.form = null; draw(); };
     const save = event => {
         event.preventDefault();
         attempt(async () => {
-            const saved = await send('saveCableWithPoleEnds', {name: name.input.value, kind: kind.value, from_place_id: Number(from.id), to_place_id: Number(end.id), cores: Number(cores.input.value), waypoints: mode.points, ...(mode.join ? {join: mode.join} : {})});
+            const saved = await send('saveCableWithPoleEnds', {name: name.input.value, kind: kind.value, from_place_id: Number(from.id), to_place_id: Number(end.id), cores: Number(cores.input.value), underground: under.input.checked, waypoints: mode.points, ...(mode.join ? {join: mode.join} : {})});
             await reload();
             clearMode();
             if (mode.join) { openPage(Number(from.id)); return toast(`${end.name} is on ${Sockets.title(graph, mode.join)}`); }
@@ -202,7 +202,7 @@ function finishCable(end) {
     };
     ui.form = {box: el('form', {submit: save}, el('div', {class: 'nm-title'}, badge('cable'), el('div', {}, el('h2', {}, 'New cable'), el('p', {}, `${from.name} to ${end.name}`)), round('x', 'Cancel', stopMode)),
         crossing && el('div', {class: 'nm-alert'}, `This cable runs between ${networkName(Number(from.network_id))} and ${networkName(Number(end.network_id))}. It will show in both.`),
-        kind.box, cores.box, name.box, alert, actions(button('Back to drawing', back), button('Save', null, 'key', {type: 'submit'})))};
+        kind.box, cores.box, name.box, under.box, alert, actions(button('Back to drawing', back), button('Save', null, 'key', {type: 'submit'})))};
     draw();
 }
 
@@ -235,9 +235,9 @@ function drawRoute() {
         toast('Route saved');
     }, alert);
     ui.form.box.replaceChildren(el('div', {class: 'nm-title'}, badge('cable'), el('div', {}, el('h2', {}, 'Route'), el('p', {}, Sockets.cableName(graph, cable))), round('x', 'Cancel', stopMode)),
-        el('p', {class: 'nm-quiet'}, 'Tap a pole or the map to add a point. The number is the spare loop there, in metres.'),
+        el('p', {class: 'nm-quiet'}, 'Tap a pole, a chamber or the map to add a point. The number is the spare cable coiled there, in metres.'),
         ...mode.points.map((item, index) => {
-            const name = item.pole_id ? placeOf(item.pole_id)?.name ?? 'Pole' : `Bend ${index + 1}`, loop = el('input', {type: 'number', min: 0, step: '0.01', 'aria-label': `Loop at ${name}, metres`, input: event => { item.loop_metres = event.target.value; }});
+            const name = item.pole_id ? placeOf(item.pole_id)?.name ?? 'Place' : `Bend ${index + 1}`, loop = el('input', {type: 'number', min: 0, step: '0.01', 'aria-label': `Spare cable at ${name}, metres`, input: event => { item.loop_metres = event.target.value; }});
             loop.value = item.loop_metres;
             return el('div', {class: 'nm-step'}, el('span', {}, name), loop, index > 0 && round('up', `Move ${name} up`, () => swap(index)), round('bin', `Take ${name} off`, () => { mode.points.splice(index, 1); drawRoute(); }, 'red'));
         }), alert, actions(button('Save route', save, 'key')));
