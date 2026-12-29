@@ -121,26 +121,52 @@ final class Graph
         return array_key_exists($cableId, $this->lengths) ? $this->lengths[$cableId] : $this->lengths[$cableId] = $this->measure($this->cables[$cableId]);
     }
 
+    /**
+     * The points of a cable in walking order, with the cable that is coiled at each. Empty when one of them has no location.
+     *
+     * @return list<array{latitude: float, longitude: float, place_id: ?int, loop_metres: float}>
+     */
+    public function route(int $cableId, int $fromPlaceId): array
+    {
+        $cable = $this->cables[$cableId];
+        $stops = [[$this->places[(int) $cable['from_place_id']] ?? null, (int) $cable['from_place_id'], (float) $cable['loop_from_metres']]];
+        foreach ($this->routes[$cableId] ?? [] as $point) {
+            $stops[] = [$point['pole_id'] ? ($this->places[(int) $point['pole_id']] ?? null) : $point, $point['pole_id'] ? (int) $point['pole_id'] : null, (float) $point['loop_metres']];
+        }
+        $stops[] = [$this->places[(int) $cable['to_place_id']] ?? null, (int) $cable['to_place_id'], (float) $cable['loop_to_metres']];
+        $points = [];
+        foreach ($stops as [$at, $placeId, $loop]) {
+            if (! $at || $at['latitude'] === null || $at['longitude'] === null) {
+                return [];
+            }
+            $points[] = ['latitude' => (float) $at['latitude'], 'longitude' => (float) $at['longitude'], 'place_id' => $placeId, 'loop_metres' => $loop];
+        }
+
+        return $fromPlaceId === (int) $cable['from_place_id'] ? $points : array_reverse($points);
+    }
+
     /** @param array<string, mixed> $cable */
     private function measure(array $cable): ?float
     {
-        $total = (float) $cable['slack_metres'] + (float) $cable['loop_from_metres'] + (float) $cable['loop_to_metres'];
-        $points = [$this->places[(int) $cable['from_place_id']] ?? null];
-        foreach ($this->routes[(int) $cable['id']] ?? [] as $point) {
-            $points[] = $point['pole_id'] ? ($this->places[(int) $point['pole_id']] ?? null) : $point;
-            $total += (float) $point['loop_metres'];
+        $points = $this->route((int) $cable['id'], (int) $cable['from_place_id']);
+        if (! $points) {
+            return null;
         }
-        $points[] = $this->places[(int) $cable['to_place_id']] ?? null;
+        $total = (float) $cable['slack_metres'];
         foreach ($points as $i => $point) {
-            if (! $point || $point['latitude'] === null || $point['longitude'] === null) {
-                return null;
-            }
-            if ($i > 0) {
-                $total += self::metres((float) $points[$i - 1]['latitude'], (float) $points[$i - 1]['longitude'], (float) $point['latitude'], (float) $point['longitude']);
-            }
+            $total += $point['loop_metres'] + ($i ? self::between($points[$i - 1], $point) : 0);
         }
 
         return $total;
+    }
+
+    /**
+     * @param  array{latitude: float, longitude: float, ...}  $a
+     * @param  array{latitude: float, longitude: float, ...}  $b
+     */
+    public static function between(array $a, array $b): float
+    {
+        return self::metres($a['latitude'], $a['longitude'], $b['latitude'], $b['longitude']);
     }
 
     public static function metres(float $lat1, float $lon1, float $lat2, float $lon2): float
