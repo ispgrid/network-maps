@@ -6,7 +6,7 @@ const residentsOf = building => mountedOn(building).filter(place => place.kind =
 const equipmentIn = building => mountedOn(building).filter(place => place.kind !== 'customer');
 const flatName = place => `Flat ${place.flat}, ${placeOf(place.mounted_on_id).name}`;
 const isTaken = (building, flat) => graph.taken_flats.includes(`${building.id}.${flat}`);
-/** Moving a building moves the customers in it, also those that this person may not see. */
+/** A change to a building is a change for the customers in it, also those that this person may not see. */
 const mayMove = place => canEdit && (canSeeCustomers || !graph.taken_flats.some(flat => flat.startsWith(`${place.id}.`)));
 
 function equipmentNote(place) {

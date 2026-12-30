@@ -158,6 +158,7 @@ final class MapPage extends Component
     public function resizeBuilding(int $id, int $floors, int $flats, int $revision): array
     {
         $this->authorize(Abilities::EDIT);
+        $this->authorizeResidents($id);
 
         return $this->attempt(fn () => app(BuildingService::class)->resize($id, $floors, $flats, $revision));
     }
@@ -507,7 +508,7 @@ final class MapPage extends Component
         }
     }
 
-    /** Customers in a building move with it, so moving it needs customer permission. */
+    /** Customers in a building belong to it, so changing it needs customer permission. */
     private function authorizeResidents(int $placeId): void
     {
         if (app('db')->table('network_map_places')->where('mounted_on_id', $placeId)->where('kind', 'customer')->exists()) {

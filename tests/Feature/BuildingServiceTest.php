@@ -177,7 +177,11 @@ it('needs customer permission to add, and hides names without it', function () {
     $revision = ($this->revision)($this->building);
     expect(fn () => $page->addCustomer($this->building, 1, '101', 2, $revision))->toThrow(AuthorizationException::class)
         ->and(fn () => $page->movePlace($this->building, 1, $revision))->toThrow(AuthorizationException::class)
+        ->and(fn () => $page->resizeBuilding($this->building, 9, 4, $revision))->toThrow(AuthorizationException::class)
         ->and(fn () => $page->savePlace(['kind' => 'building', 'name' => 'x', 'latitude' => 1, 'longitude' => 1], $this->building, $revision))->toThrow(AuthorizationException::class);
+
+    $app->instance(BuildingService::class, $this->service);
+    expect($page->resizeBuilding(($this->place)('building', 'Empty House', ['floors' => 2, 'flats' => 2]), 3, 2, 1)['error'])->toBeNull();
 
     $query = new MapQuery($this->store, $this->database->getConnection(), new TraceService($this->store));
     $hidden = $query->snapshot(false);
