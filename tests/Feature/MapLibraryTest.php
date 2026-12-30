@@ -54,3 +54,13 @@ it('credits the makers of the background map with links, as their licences ask',
 it('carries the licence of the icons it uses', function (string $file, string $owner) use ($folder) {
     expect((string) @file_get_contents($folder.'lib/'.$file))->toContain($owner)->toContain('Permission is hereby granted, free of charge');
 })->with([['heroicons.LICENSE.txt', 'Tailwind Labs, Inc.'], ['feather.LICENSE.txt', 'Cole Bemis']]);
+
+it('uses a MapLibre without the hole in how it shows the credit of a map (GHSA-jrc7-96c5-q579)', function () use ($folder) {
+    $script = array_values(preg_grep('/^maplibre-gl-\d.*\.js$/', array_keys(LibraryController::FILES)))[0];
+    preg_match('/(\d+\.\d+\.\d+)\.js$/', $script, $version);
+
+    expect(version_compare($version[1], '5.24.1', '>='))->toBeTrue()
+        ->and((string) file_get_contents($folder.'lib/'.$script, length: 300))->toContain("maplibre-gl-js/blob/v{$version[1]}/");
+    // The credit is the one from the settings. Without this, the page would show what the provider of the map sends.
+    expect((string) file_get_contents($folder.'js/map/draw.js'))->toContain('attributionControl: {customAttribution: basemap.attribution}');
+});

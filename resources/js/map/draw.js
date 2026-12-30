@@ -161,7 +161,7 @@ function startMap() {
     const frameSize = new ResizeObserver(() => { if (root.isConnected) map.invalidateSize(); else frameSize.disconnect(); });
     frameSize.observe(frame);
     try {
-        const gl = L.maplibreGL({style: basemap[isDark() ? 'dark' : 'light'], attribution: basemap.attribution}).addTo(map).getMaplibreMap();
+        const gl = L.maplibreGL({style: basemap[isDark() ? 'dark' : 'light'], attributionControl: {customAttribution: basemap.attribution}}).addTo(map).getMaplibreMap();
         let dark = isDark(), told = false;
         const watcher = new MutationObserver(() => {
             if (!root.isConnected) return watcher.disconnect();

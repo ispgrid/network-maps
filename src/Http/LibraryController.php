@@ -12,10 +12,10 @@ final class LibraryController
     /** In the order the page loads them. The version is in the name, so a browser can keep a file for good. */
     public const FILES = [
         'leaflet-1.9.4.css' => 'text/css',
-        'maplibre-gl-4.7.1.css' => 'text/css',
+        'maplibre-gl-5.24.2.css' => 'text/css',
         'leaflet-1.9.4.js' => 'text/javascript',
-        'maplibre-gl-4.7.1.js' => 'text/javascript',
-        'maplibre-gl-leaflet-0.0.22.js' => 'text/javascript',
+        'maplibre-gl-5.24.2.js' => 'text/javascript',
+        'maplibre-gl-leaflet-0.1.4.js' => 'text/javascript',
     ];
 
     public function __invoke(Request $request, string $file): Response
