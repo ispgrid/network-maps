@@ -104,7 +104,7 @@ Do not go back to v0.1 after the update: it would show the old copy, without you
 
 - **In its own database:** places, cables, joints, equipment, notes, and which customer (by number) is at which place.
 - **In ISPGrid's database:** its two permission boxes, a mark that an old map has moved, and entries in the Activity log.
-- **In the Activity log:** every photo that is opened, with who opened it. A photo of a customer or their drop is on that customer's page too.
+- **In the Activity log:** every photo that the page shows, small or large, with who saw it. A photo of a customer or their drop is on that customer's page too.
 - **Sent to others:** nothing but the background map and Directions, as described above and [below](#using-the-map).
 
 ## Development
