@@ -25,7 +25,7 @@ beforeEach(function () {
     $this->service = new BuildingService($connection);
     $this->splitters = new SplitterService($connection);
     foreach (range(1, 6) as $id) {
-        $connection->table('accounts')->insert(['id' => $id, 'fullname' => "Demo $id", 'username' => "demo.$id"]);
+        $this->database->table('accounts')->insert(['id' => $id, 'fullname' => "Demo $id", 'username' => "demo.$id"]);
     }
     $this->place = fn (string $kind, string $name, array $more = []): int => (int) $this->store->savePlace($more + ['network_id' => 1, 'kind' => $kind, 'name' => $name, 'latitude' => 25, 'longitude' => 81])['id'];
     $this->row = fn (int $id, string $table = 'places'): object => $connection->table("network_map_$table")->where('id', $id)->first();

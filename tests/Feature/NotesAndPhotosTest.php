@@ -1,10 +1,15 @@
 <?php
 
+use App\Models\Account;
+use App\Models\User;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Auth\Access\Response;
+use Illuminate\Config\Repository;
 use Illuminate\Console\Command;
 use Illuminate\Contracts\Auth\Access\Gate;
 use Illuminate\Contracts\Auth\Factory;
+use Illuminate\Contracts\Config\Repository as ConfigContract;
+use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Events\Dispatcher;
 use Illuminate\Filesystem\Filesystem;
 use Illuminate\Filesystem\FilesystemManager;
@@ -14,17 +19,23 @@ use Illuminate\Support\Facades\Facade;
 use Illuminate\Translation\ArrayLoader;
 use Illuminate\Translation\Translator;
 use Ispgrid\NetworkMaps\Console\CleanPhotosCommand;
+use Ispgrid\NetworkMaps\Console\DeleteOldCopyCommand;
 use Ispgrid\NetworkMaps\Console\EraseCommand;
 use Ispgrid\NetworkMaps\Http\PhotoController;
 use Ispgrid\NetworkMaps\Livewire\MapPage;
 use Ispgrid\NetworkMaps\Topology\CableCutInService;
 use Ispgrid\NetworkMaps\Topology\MapEraser;
 use Ispgrid\NetworkMaps\Topology\MapQuery;
+use Ispgrid\NetworkMaps\Topology\OldMap;
 use Ispgrid\NetworkMaps\Topology\PhotoStore;
 use Ispgrid\NetworkMaps\Topology\StaleTopology;
 use Ispgrid\NetworkMaps\Topology\TopologyStore;
 use Ispgrid\NetworkMaps\Topology\TraceService;
+use Spatie\Activitylog\Actions\LogActivityAction;
+use Spatie\Activitylog\Models\Activity;
+use Spatie\Activitylog\Support\CauserResolver;
 use Symfony\Component\Console\Tester\CommandTester;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 require_once __DIR__.'/../support.php';
 
@@ -41,7 +52,7 @@ beforeEach(function () {
     $this->database = mapDatabase();
     fillFromFixture($this->database);
     $connection = $this->database->getConnection();
-    $connection->table('users')->insert(['id' => 1]);
+    $this->database->table('users')->insert(['id' => 1]);
     $this->folder = sys_get_temp_dir().'/network-maps-test-'.bin2hex(random_bytes(6));
     $app = new Application(dirname(__DIR__, 2));
     $this->disk = (new FilesystemManager($app))->build(['driver' => 'local', 'root' => $this->folder, 'throw' => true]);
@@ -275,6 +286,57 @@ it('holds the place or cable from before it lists the photos until it is gone', 
         ->and($this->disk->allFiles())->toBe([]);
 })->with([['place', 2], ['cable', 3]]);
 
+it('writes every photo that is opened in the Activity log', function () {
+    $app = Application::getInstance();
+    $core = $this->database->schema('default');
+    $core->create('activity_log', function (Blueprint $table): void {
+        $table->id();
+        foreach (['log_name', 'description', 'subject_type', 'event', 'causer_type', 'attribute_changes', 'properties', 'batch_uuid'] as $column) {
+            $table->text($column)->nullable();
+        }
+        $table->unsignedBigInteger('subject_id')->nullable();
+        $table->unsignedBigInteger('causer_id')->nullable();
+        $table->timestamps();
+    });
+    $staff = (new ReflectionClass(CauserResolver::class))->newInstanceWithoutConstructor();
+    $staff->setCauser((new User)->forceFill(['id' => 1]));
+    $app->instance('config', new Repository(['activitylog' => ['enabled' => true, 'default_log_name' => 'default', 'activity_model' => Activity::class, 'actions' => ['log_activity' => LogActivityAction::class]]]));
+    $app->instance(ConfigContract::class, $app->make('config'));
+    $app->instance(CauserResolver::class, $staff);
+    $app->instance('filesystem', new class($this->disk)
+    {
+        public function __construct(private readonly object $disk) {}
+
+        public function disk(string $name): object
+        {
+            return $this->disk;
+        }
+    });
+    $this->store->savePlace(['name' => 'JC-02'] + (array) ($this->table)('places')->find(2), 2, 1);
+    ($this->table)('cables')->where('id', 1)->update(['name' => '']);
+    $photo = fn (string $type, int $id): int => $this->photos->add($type, $id, ($this->picture)(), 1)['id'];
+    [$closure, $cable, $home, $drop, $lost] = [$photo('place', 2), $photo('cable', 1), $photo('place', 4), $photo('cable', 4), $photo('place', 2)];
+    $this->disk->delete(($this->table)('photos')->find($lost)->path);
+
+    foreach ([$closure, $cable, $home, $drop] as $id) {
+        expect((new PhotoController)($id)->getStatusCode())->toBe(200);
+    }
+    // Nothing was opened here: the file is gone, or this person may not see it.
+    expect(fn () => (new PhotoController)($lost))->toThrow(NotFoundHttpException::class);
+    $this->gate->denied = ['view-customers'];
+    expect(fn () => (new PhotoController)($home))->toThrow(AuthorizationException::class);
+
+    $customer = (int) ($this->table)('places')->find(4)->account_id;
+    $entries = $this->database->table('activity_log')->orderBy('id')->get()
+        ->map(fn (object $row): array => [$row->event, (int) $row->causer_id, $row->subject_type, $row->subject_id === null ? null : (int) $row->subject_id, json_decode($row->attribute_changes, true)])->all();
+    expect($entries)->toBe([
+        ['network-map-photo-opened', 1, null, null, ['attributes' => ['place' => 'JC-02', 'photo' => $closure]]],
+        ['network-map-photo-opened', 1, null, null, ['attributes' => ['cable' => '#1', 'photo' => $cable]]],
+        ['network-map-photo-opened', 1, Account::class, $customer, ['attributes' => ['photo' => $home]]],
+        ['network-map-photo-opened', 1, Account::class, $customer, ['attributes' => ['photo' => $drop]]],
+    ]);
+});
+
 it('finds the files that no photo uses, but not one that is being added', function () {
     $this->photos->add('place', 2, ($this->picture)(), 1);
     $this->disk->put('network-maps/photos/old.jpg', 'x');
@@ -295,7 +357,10 @@ it('erases the whole map with its photos at once and leaves the rest', function 
     $this->disk->put('documents/1.jpg', 'x');
     ($this->table)('places')->where('id', 3)->update(['mounted_on_id' => 1]);
     $accounts = $this->database->table('accounts')->count();
-    $eraser = new MapEraser($this->database->getConnection(), $this->disk);
+    $old = new OldMap($this->database->getConnection('default'), $this->database->getConnection());
+    installOldMap();
+    $old->move(fn (): bool => true);
+    $eraser = new MapEraser($this->database->getConnection(), $this->disk, $old);
     expect($eraser->counts())->toBe(['places' => ($this->table)('places')->count(), 'cables' => ($this->table)('cables')->count(), 'photos' => 1]);
 
     $eraser->erase();
@@ -305,7 +370,8 @@ it('erases the whole map with its photos at once and leaves the rest', function 
     }
     expect(($this->table)('networks')->pluck('name')->all())->toBe(['Main network'])
         ->and($this->disk->allFiles())->toBe(['documents/1.jpg'])
-        ->and($this->database->table('accounts')->count())->toBe($accounts);
+        ->and($this->database->table('accounts')->count())->toBe($accounts)
+        ->and($old->exists())->toBeFalse();
 });
 
 it('asks before it erases the map or old photo files, and a no deletes nothing', function () {
@@ -313,7 +379,7 @@ it('asks before it erases the map or old photo files, and a no deletes nothing',
     $this->disk->put('network-maps/photos/old.jpg', 'x');
     touch($this->folder.'/network-maps/photos/old.jpg', time() - 7200);
     $app = Application::getInstance();
-    $app->instance(MapEraser::class, new MapEraser($this->database->getConnection(), $this->disk));
+    $app->instance(MapEraser::class, new MapEraser($this->database->getConnection(), $this->disk, new OldMap($this->database->getConnection('default'), $this->database->getConnection())));
     $app->instance(PhotoStore::class, $this->photos);
     $run = function (Command $command, string $answer, array $options = []) use ($app): array {
         $command->setLaravel($app);
@@ -332,4 +398,26 @@ it('asks before it erases the map or old photo files, and a no deletes nothing',
         ->and($run(new CleanPhotosCommand, '')[1])->toContain('Every photo file belongs to something on the map.');
 
     expect($run(new EraseCommand, '', ['--force' => true])[0])->toBe(0)->and($this->disk->allFiles())->toBe([])->and(($this->table)('places')->count())->toBe(0);
+});
+
+it('deletes the old copy of the map after asking, and never before it has moved', function () {
+    $app = Application::getInstance();
+    $old = new OldMap($this->database->getConnection('default'), $this->database->getConnection());
+    $app->instance(OldMap::class, $old);
+    $run = function (string $answer) use ($app): array {
+        $command = new DeleteOldCopyCommand;
+        $command->setLaravel($app);
+        $tester = new CommandTester($command);
+        $tester->setInputs([$answer]);
+
+        return [$tester->execute([]), $tester->getDisplay()];
+    };
+    expect($run('yes'))->toBe([0, 'There is no old copy of the map.'.PHP_EOL]);
+
+    installOldMap();
+    expect($run('yes')[0])->toBe(1)->and($old->exists())->toBeTrue();
+    $old->move(fn (): bool => true);
+    expect($run('no')[0])->toBe(1)->and($old->exists())->toBeTrue();
+    $places = ($this->table)('places')->count();
+    expect($run('yes')[0])->toBe(0)->and($old->exists())->toBeFalse()->and(($this->table)('places')->count())->toBe($places);
 });

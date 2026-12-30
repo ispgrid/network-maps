@@ -58,12 +58,10 @@ The networks and people in the pictures are made up.
 
 ## Install
 
-It needs ISPGrid v0.1.39 or newer. Older versions are not tested.
-
-This preview is not in the [ISPGrid add-on list](https://github.com/ispgrid/addons) yet, so nobody has reviewed its code. Use it on a test server. `--allow-unlisted` says that you know this:
+It needs ISPGrid v0.1.39 or newer. Older versions are not tested, and ISPGrid v0.1.40 closes a critical security hole, so upgrade ISPGrid first.
 
 ```bash
-sudo ispgrid addon add ispgrid/network-maps --allow-unlisted
+sudo ispgrid addon add ispgrid/network-maps
 ```
 
 The panel is in maintenance for a minute or two; customers stay online. Then:
@@ -79,25 +77,41 @@ The panel's own server sends the map code. Only the background map comes from ou
 ```sh
 sudo ispgrid addon update                                      # the newest version
 sudo ispgrid addon remove ispgrid/network-maps                 # keeps the map for when you install it again
-sudo ispgrid addon remove ispgrid/network-maps --delete-data   # deletes the photos only, the map stays
+sudo ispgrid addon remove ispgrid/network-maps --delete-data   # deletes the map, its notes and its photos
 ```
 
-Installing never deletes a map: if one is there, it comes back. **`--delete-data` does not delete the map either**, because its tables are in ISPGrid's own database. To delete the map for good, erase it first, while the add-on is still installed, and then remove the add-on:
+The map has its own database, `ispgrid_network_maps`, and its photos are files in the `network-maps` folder of ISPGrid's private add-on storage. ISPGrid's nightly backup holds both (`ispgrid_network_maps-*.sql.gz` and `files-network-maps-*.tgz`), and restoring them is part of ISPGrid's own restore steps. Restore them from the same night as ISPGrid's database: the map only keeps the number of a customer, so with an older customer list a number can belong to someone else.
+
+To empty the map and keep the add-on, run this. It asks first, and backups keep the old map until ISPGrid deletes them:
 
 ```sh
-sudo runuser -u ispgrid -- php /opt/ispgrid/artisan network-maps:erase   # asks first, then deletes the map, notes and photos
-sudo ispgrid addon remove ispgrid/network-maps --delete-data
+sudo runuser -u ispgrid -- php /opt/ispgrid/artisan network-maps:erase
 ```
 
-ISPGrid's nightly backup holds the map and its photos (`radius-*.sql.gz` and `files-network-maps-*.tgz`), and restoring them is part of ISPGrid's own restore steps. A backup keeps the erased map until ISPGrid deletes that backup. After restoring a backup from before you installed the add-on, the map is kept; customers that the backup does not have show as "Customer unavailable".
+`network-maps:clean-photos`, run the same way, deletes photo files that no longer belong to anything on the map, for example after the server stopped halfway through a change. It asks first too.
 
-`network-maps:clean-photos`, run the same way, deletes photo files that no longer belong to anything on the map, for example after the server stopped halfway through a change. It asks first.
+### From v0.1 to v0.2
+
+Up to v0.1.1 the map was in ISPGrid's own database. The update copies it to the new one, compares every row, and only then uses it. If anything differs, the update stops and the old map stays as it was. The old tables are left as a backup, and **`--delete-data` does not delete that old copy**. When you have seen that your map is complete, delete it with:
+
+```sh
+sudo runuser -u ispgrid -- php /opt/ispgrid/artisan network-maps:delete-old-copy
+```
+
+Do not go back to v0.1 after the update: it would show the old copy, without your later changes.
+
+### What it stores and logs
+
+- **In its own database:** places, cables, joints, equipment, notes, and which customer (by number) is at which place.
+- **In ISPGrid's database:** its two permission boxes, a mark that an old map has moved, and entries in the Activity log.
+- **In the Activity log:** every photo that is opened, with who opened it. A photo of a customer or their drop is on that customer's page too.
+- **Sent to others:** nothing but the background map and Directions, as described above and [below](#using-the-map).
 
 ## Development
 
 Use an [ISPGrid checkout](https://github.com/ispgrid/ispgrid) with its development dependencies installed. See [Contributing](CONTRIBUTING.md) for the local install and test commands.
 
-The package stores its network records in the host database. Include the `network_map_` tables in backups alongside ISPGrid accounts. Photos are files in the `network-maps` folder of ISPGrid's private add-on storage, which its nightly backup covers. The map uses a network basemap and requires access to its configured provider. `NETWORK_MAPS_BASEMAP_STYLE` selects a MapLibre style URL and `NETWORK_MAPS_BASEMAP_STYLE_DARK` the one for dark mode; `NETWORK_MAPS_BASEMAP_ATTRIBUTION` supplies the provider's required attribution. Confirm that the provider permits the intended use before deployment. Map viewing and editing use separate `view-network-maps` and `edit-network-maps` permissions; customer details also require `view-customers`.
+`NETWORK_MAPS_DATABASE` gives the map's database another name, which is only for development: ISPGrid's installer backs up and removes `ispgrid_network_maps`. The tests use a database in memory. The map uses a network basemap and requires access to its configured provider. `NETWORK_MAPS_BASEMAP_STYLE` selects a MapLibre style URL and `NETWORK_MAPS_BASEMAP_STYLE_DARK` the one for dark mode; `NETWORK_MAPS_BASEMAP_ATTRIBUTION` supplies the provider's required attribution. Confirm that the provider permits the intended use before deployment. Map viewing and editing use separate `view-network-maps` and `edit-network-maps` permissions; customer details also require `view-customers`.
 
 ## Using the map
 

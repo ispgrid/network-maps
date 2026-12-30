@@ -11,7 +11,7 @@ final class MapEraser
     /** What holds on to another table comes first. */
     private const TABLES = ['photos', 'core_ends', 'devices', 'connections', 'waypoints', 'cables', 'places', 'networks'];
 
-    public function __construct(private readonly ConnectionInterface $database, private readonly Filesystem $files) {}
+    public function __construct(private readonly ConnectionInterface $database, private readonly Filesystem $files, private readonly OldMap $old) {}
 
     /** @return array{places: int, cables: int, photos: int} */
     public function counts(): array
@@ -32,5 +32,8 @@ final class MapEraser
             $this->database->table('network_map_networks')->insert(['name' => 'Main network', 'created_at' => $now, 'updated_at' => $now]);
         });
         $this->files->deleteDirectory('network-maps');
+        if ($this->old->exists()) {
+            $this->old->delete();
+        }
     }
 }

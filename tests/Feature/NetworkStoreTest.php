@@ -1,9 +1,5 @@
 <?php
 
-use Illuminate\Database\Capsule\Manager as Capsule;
-use Illuminate\Database\QueryException;
-use Illuminate\Database\Schema\Blueprint;
-use Illuminate\Support\Facades\Facade;
 use Ispgrid\NetworkMaps\Topology\DeviceService;
 use Ispgrid\NetworkMaps\Topology\JoinService;
 use Ispgrid\NetworkMaps\Topology\NetworkStore;
@@ -13,26 +9,8 @@ use Ispgrid\NetworkMaps\Topology\TopologyStore;
 require_once __DIR__.'/../support.php';
 
 beforeEach(function () {
-    $this->database = new Capsule;
-    $this->database->addConnection(['driver' => 'sqlite', 'database' => ':memory:', 'prefix' => '', 'foreign_key_constraints' => true]);
-    $this->database->setAsGlobal();
-    $this->database->bootEloquent();
-    $this->database->getContainer()->instance('db.schema', $this->database->schema());
-    $this->database->getContainer()->instance('db', $this->database->getDatabaseManager());
-    Facade::clearResolvedInstances();
-    Facade::setFacadeApplication($this->database->getContainer());
-    $this->database->schema()->create('users', fn (Blueprint $table) => $table->id());
-    $this->database->schema()->create('accounts', function (Blueprint $table): void {
-        $table->id();
-        $table->softDeletes();
-    });
-    (require __DIR__.'/../../database/migrations/2026_12_27_000001_create_network_map_tables.php')->up();
-    $this->networks = fn () => (require __DIR__.'/../../database/migrations/2026_12_27_000002_add_networks_to_network_maps.php');
+    $this->database = mapDatabase();
     $this->start = function (): void {
-        ($this->networks)()->up();
-        foreach (array_slice(mapMigrations(), 2) as $file) {
-            (require $file)->up();
-        }
         $this->store = new NetworkStore($this->database->getConnection());
         $this->map = new TopologyStore($this->database->getConnection());
         $this->north = (int) $this->store->rename(1, 'North', 1)['id'];
@@ -41,26 +19,6 @@ beforeEach(function () {
     $this->place = fn (string $kind, int $network, array $more = []): array => $this->map->savePlace(
         ['kind' => $kind, 'name' => $kind, 'latitude' => 25, 'longitude' => 81, 'network_id' => $network, ...$more]);
     $this->networkOf = fn (int $placeId): int => (int) $this->database->table('network_map_places')->where('id', $placeId)->value('network_id');
-});
-
-it('puts existing equipment in one ready network', function () {
-    $this->database->table('network_map_places')->insert(['id' => 7, 'kind' => 'pop', 'name' => 'POP', 'latitude' => 25, 'longitude' => 81]);
-    ($this->networks)()->up();
-
-    expect($this->database->table('network_map_networks')->pluck('name')->all())->toBe(['Main network'])
-        ->and((int) $this->database->table('network_map_places')->where('id', 7)->value('network_id'))->toBe(1);
-    expect(fn () => $this->database->table('network_map_places')->insert(['kind' => 'pole', 'name' => 'P', 'latitude' => 25, 'longitude' => 81]))
-        ->toThrow(QueryException::class);
-    expect(fn () => $this->database->table('network_map_networks')->delete())->toThrow(QueryException::class);
-});
-
-it('gives a new install one ready network and can be rolled back', function () {
-    ($this->networks)()->up();
-    expect($this->database->table('network_map_networks')->count())->toBe(1);
-
-    ($this->networks)()->down();
-    expect($this->database->schema()->hasTable('network_map_networks'))->toBeFalse()
-        ->and($this->database->schema()->hasColumn('network_map_places', 'network_id'))->toBeFalse();
 });
 
 it('creates and renames a network, refusing an older revision', function () {

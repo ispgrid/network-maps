@@ -2,6 +2,7 @@
 
 namespace Ispgrid\NetworkMaps\Topology;
 
+use App\Models\Account;
 use Illuminate\Database\ConnectionInterface;
 
 final class MapQuery
@@ -28,8 +29,8 @@ final class MapQuery
             ->map(fn (object $row): array => (array) $row)->all();
         if ($canViewCustomers) {
             $ids = array_values(array_filter(array_column($snapshot['places'], 'account_id')));
-            $accounts = $this->database->table('accounts')->whereIn('id', $ids)->whereNull('deleted_at')
-                ->select(['id', 'fullname', 'username', 'status_id', 'expiry'])->get()->keyBy('id');
+            $accounts = Account::query()->whereIn('id', $ids)->toBase()
+                ->get(['id', 'fullname', 'username', 'status_id', 'expiry'])->keyBy('id');
             foreach ($snapshot['places'] as &$place) {
                 if ($place['kind'] !== 'customer') {
                     continue;

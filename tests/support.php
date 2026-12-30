@@ -7,20 +7,49 @@ use Illuminate\Support\Facades\Facade;
 use Illuminate\Translation\ArrayLoader;
 use Illuminate\Translation\Translator;
 
-/** An empty map in memory, with the first $steps migrations that create tables applied. */
-function mapDatabase(int $steps = PHP_INT_MAX): Capsule
+/**
+ * The two databases of a server: the one of ISPGrid, with its customers, and the one of the map. Tables are looked up
+ * where they belong, so a test says "accounts" or "network_map_places" and nothing more.
+ */
+final class MapDatabases extends Capsule
 {
-    $database = new Capsule;
-    $database->addConnection(['driver' => 'sqlite', 'database' => ':memory:', 'prefix' => '', 'foreign_key_constraints' => true]);
+    public static function table($table, $as = null, $connection = null)
+    {
+        return self::$instance->getConnection($connection ?? (str_starts_with($table, 'network_map_') ? 'network_maps' : 'default'))->table($table, $as);
+    }
+
+    public static function schema($connection = null)
+    {
+        return self::$instance->getConnection($connection)->getSchemaBuilder();
+    }
+
+    /** The database of the map, unless another one is asked for. */
+    public function getConnection($name = null)
+    {
+        return parent::getConnection($name ?? 'network_maps');
+    }
+}
+
+/**
+ * An empty map in memory, next to an ISPGrid without customers. They cannot see each other's tables, like on a server
+ * where the map code reads customers in the wrong way.
+ */
+function mapDatabase(bool $installed = true): MapDatabases
+{
+    $database = new MapDatabases;
+    foreach (['default', 'network_maps'] as $name) {
+        $database->addConnection(['driver' => 'sqlite', 'database' => ':memory:', 'prefix' => '', 'foreign_key_constraints' => true], $name);
+    }
     $database->setAsGlobal();
     $database->bootEloquent();
-    $database->getContainer()->instance('db.schema', $database->schema());
+    $database->getContainer()->instance('db.schema', $database->schema('default'));
     $database->getContainer()->instance('db', $database->getDatabaseManager());
     $database->getContainer()->instance('translator', new Translator(new ArrayLoader, 'en'));
     Container::setInstance($database->getContainer());
     Facade::clearResolvedInstances();
     Facade::setFacadeApplication($database->getContainer());
-    $database->schema()->create('accounts', function (Blueprint $table): void {
+    $core = $database->schema('default');
+    $core->create('accounts', function (Blueprint $table): void {
         $table->id();
         $table->string('fullname')->nullable();
         $table->string('username')->nullable();
@@ -29,21 +58,36 @@ function mapDatabase(int $steps = PHP_INT_MAX): Capsule
         $table->string('password')->nullable();
         $table->softDeletes();
     });
-    $database->schema()->create('users', fn (Blueprint $table) => $table->id());
-    foreach (array_slice(mapMigrations(), 0, $steps) as $file) {
-        (require $file)->up();
+    $core->create('users', function (Blueprint $table): void {
+        $table->id();
+        $table->softDeletes();
+    });
+    $core->create('app_settings', function (Blueprint $table): void {
+        $table->id();
+        $table->string('key')->unique();
+        $table->text('value')->nullable();
+        $table->timestamps();
+    });
+    if ($installed) {
+        installMap();
     }
 
     return $database;
 }
 
-/** @return list<string> the migrations that create or change map tables, in order */
-function mapMigrations(): array
+/** What an install or an update of the add-on runs. The permissions have a test of their own. */
+function installMap(): void
 {
-    $files = glob(__DIR__.'/../database/migrations/*.php');
-    sort($files);
+    (require __DIR__.'/../database/migrations/2026_12_30_000001_create_network_maps_database.php')->up();
+}
 
-    return array_values(array_filter($files, fn (string $file): bool => ! str_contains($file, 'add_network_map_permissions')));
+/** The tables of v0.1.1, which were in ISPGrid's own database, made by the migrations of that version. */
+function installOldMap(): void
+{
+    Facade::getFacadeApplication()->instance('db.schema', MapDatabases::schema('default'));
+    foreach (glob(__DIR__.'/fixtures/v0.1.1/*.php') as $file) {
+        (require $file)->up();
+    }
 }
 
 /**

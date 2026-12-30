@@ -2,6 +2,7 @@
 
 namespace Ispgrid\NetworkMaps\Topology;
 
+use App\Models\Account;
 use Illuminate\Database\ConnectionInterface;
 use InvalidArgumentException;
 
@@ -75,7 +76,7 @@ final class BuildingService
         return $this->database->transaction(function () use ($buildingId, $floor, $flat, $accountId, $revision): array {
             $store = new TopologyStore($this->database);
             $building = $this->lockBuilding($buildingId, $revision);
-            $account = $this->database->table('accounts')->where('id', $accountId)->whereNull('deleted_at')->first(['fullname', 'username']);
+            $account = Account::query()->find($accountId, ['fullname', 'username']);
             if (! $account) {
                 throw new InvalidArgumentException('Choose an existing customer.');
             }

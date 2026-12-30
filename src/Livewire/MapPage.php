@@ -11,6 +11,7 @@ use Illuminate\Http\UploadedFile;
 use InvalidArgumentException;
 use Ispgrid\NetworkMaps\Abilities;
 use Ispgrid\NetworkMaps\Http\LibraryController;
+use Ispgrid\NetworkMaps\MapDatabase;
 use Ispgrid\NetworkMaps\Topology\BreakFinder;
 use Ispgrid\NetworkMaps\Topology\BuildingService;
 use Ispgrid\NetworkMaps\Topology\CableCutInService;
@@ -132,8 +133,8 @@ final class MapPage extends Component
             $this->authorizeResidents($id);
         }
         if ($id === null && ! empty($input['mounted_on_id']) && in_array($input['kind'] ?? null, ['closure', 'splitter'], true)) {
-            $ends = app('db')->table('network_map_places')->where('mounted_on_id', (int) $input['mounted_on_id'])->where('kind', 'end')->pluck('id')->all();
-            $cables = app('db')->table('network_map_cables')
+            $ends = MapDatabase::connection()->table('network_map_places')->where('mounted_on_id', (int) $input['mounted_on_id'])->where('kind', 'end')->pluck('id')->all();
+            $cables = MapDatabase::connection()->table('network_map_cables')
                 ->where(fn ($query) => $query->whereIn('from_place_id', $ends)->orWhereIn('to_place_id', $ends))
                 ->pluck('id')->map(fn ($cableId): int => (int) $cableId)->all();
             $this->authorizeCustomerCables($cables);
@@ -146,7 +147,7 @@ final class MapPage extends Component
     public function movePlace(int $id, int $networkId, int $revision): array
     {
         $this->authorize(Abilities::EDIT);
-        if (app('db')->table('network_map_places')->where('id', $id)->where('kind', 'customer')->exists()) {
+        if (MapDatabase::connection()->table('network_map_places')->where('id', $id)->where('kind', 'customer')->exists()) {
             $this->authorize('view-customers');
         }
         $this->authorizeResidents($id);
@@ -202,12 +203,12 @@ final class MapPage extends Component
         $this->authorize(Abilities::EDIT);
         $placeIds = [(int) ($input['from_place_id'] ?? 0), (int) ($input['to_place_id'] ?? 0)];
         if ($id !== null) {
-            $current = app('db')->table('network_map_cables')->where('id', $id)->first(['from_place_id', 'to_place_id']);
+            $current = MapDatabase::connection()->table('network_map_cables')->where('id', $id)->first(['from_place_id', 'to_place_id']);
             if ($current) {
                 array_push($placeIds, (int) $current->from_place_id, (int) $current->to_place_id);
             }
         }
-        if (app('db')->table('network_map_places')->whereIn('id', $placeIds)->where('kind', 'customer')->exists()) {
+        if (MapDatabase::connection()->table('network_map_places')->whereIn('id', $placeIds)->where('kind', 'customer')->exists()) {
             $this->authorize('view-customers');
         }
 
@@ -218,10 +219,10 @@ final class MapPage extends Component
     public function deletePlace(int $id, int $revision): array
     {
         $this->authorize(Abilities::EDIT);
-        if (app('db')->table('network_map_places')->where('id', $id)->where('kind', 'customer')->exists()) {
+        if (MapDatabase::connection()->table('network_map_places')->where('id', $id)->where('kind', 'customer')->exists()) {
             $this->authorize('view-customers');
         }
-        $cables = app('db')->table('network_map_cables')
+        $cables = MapDatabase::connection()->table('network_map_cables')
             ->where(fn ($query) => $query->where('from_place_id', $id)->orWhere('to_place_id', $id))
             ->pluck('id')->map(fn ($cableId): int => (int) $cableId)->all();
         $this->authorizeCustomerCables($cables);
@@ -234,7 +235,7 @@ final class MapPage extends Component
     {
         $this->authorize(Abilities::EDIT);
         $placeIds = [(int) ($input['from_place_id'] ?? 0), (int) ($input['to_place_id'] ?? 0)];
-        if (app('db')->table('network_map_places')->whereIn('id', $placeIds)->where('kind', 'customer')->exists()) {
+        if (MapDatabase::connection()->table('network_map_places')->whereIn('id', $placeIds)->where('kind', 'customer')->exists()) {
             $this->authorize('view-customers');
         }
 
@@ -284,7 +285,7 @@ final class MapPage extends Component
     public function removePhoto(int $id): array
     {
         $this->authorize(Abilities::EDIT);
-        $photo = app('db')->table('network_map_photos')->where('id', $id)->first();
+        $photo = MapDatabase::connection()->table('network_map_photos')->where('id', $id)->first();
         if ($photo) {
             $this->authorizeItem($photo->place_id ? 'place' : 'cable', (int) ($photo->place_id ?? $photo->cable_id));
         }
@@ -463,7 +464,7 @@ final class MapPage extends Component
         $this->authorize(Abilities::VIEW);
         $this->authorize('view-customers');
         $account = Account::query()->findOrFail($accountId, ['id', 'username', 'fullname']);
-        $place = app('db')->table('network_map_places')->where('account_id', $accountId)->first(['id', 'revision', 'latitude', 'longitude']);
+        $place = MapDatabase::connection()->table('network_map_places')->where('account_id', $accountId)->first(['id', 'revision', 'latitude', 'longitude']);
 
         return ['id' => $account->id, 'username' => $account->username, 'name' => $account->fullname ?: $account->username, 'place' => $place ? (array) $place : null,
             'return_url' => route('customers.show', ['account' => $account->id, 'tab' => 'network-map'])];
@@ -503,7 +504,7 @@ final class MapPage extends Component
     {
         if ($type === 'cable') {
             $this->authorizeCustomerCables([$id]);
-        } elseif (app('db')->table('network_map_places')->where('id', $id)->where('kind', 'customer')->exists()) {
+        } elseif (MapDatabase::connection()->table('network_map_places')->where('id', $id)->where('kind', 'customer')->exists()) {
             $this->authorize('view-customers');
         }
     }
@@ -511,7 +512,7 @@ final class MapPage extends Component
     /** Customers in a building belong to it, so changing it needs customer permission. */
     private function authorizeResidents(int $placeId): void
     {
-        if (app('db')->table('network_map_places')->where('mounted_on_id', $placeId)->where('kind', 'customer')->exists()) {
+        if (MapDatabase::connection()->table('network_map_places')->where('mounted_on_id', $placeId)->where('kind', 'customer')->exists()) {
             $this->authorize('view-customers');
         }
     }
@@ -520,11 +521,11 @@ final class MapPage extends Component
     private function authorizeCustomerCables(array $cableIds): void
     {
         $places = [];
-        foreach (app('db')->table('network_map_cables')->whereIn('id', $cableIds)->get(['from_place_id', 'to_place_id']) as $cable) {
+        foreach (MapDatabase::connection()->table('network_map_cables')->whereIn('id', $cableIds)->get(['from_place_id', 'to_place_id']) as $cable) {
             $places[] = (int) $cable->from_place_id;
             $places[] = (int) $cable->to_place_id;
         }
-        if (app('db')->table('network_map_places')->whereIn('id', $places)->where('kind', 'customer')->exists()) {
+        if (MapDatabase::connection()->table('network_map_places')->whereIn('id', $places)->where('kind', 'customer')->exists()) {
             $this->authorize('view-customers');
         }
     }

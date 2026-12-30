@@ -44,4 +44,10 @@ it('registers the authenticated map route and host permission boxes', function (
     expect($route)->not->toBeNull()
         ->and($route->gatherMiddleware())->toContain('web', 'auth')
         ->and($app->make(Permissions::class)->names())->toContain('view-network-maps', 'edit-network-maps');
+
+    // The map code holds nothing private, but every address of an add-on asks for a login and a permission.
+    foreach ($router->getRoutes() as $route) {
+        expect($route->gatherMiddleware())->toContain('web', 'auth');
+    }
+    expect($router->getRoutes()->getByName('network-maps.lib')->gatherMiddleware())->toContain('can:view-network-maps');
 });

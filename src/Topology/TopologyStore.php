@@ -2,6 +2,7 @@
 
 namespace Ispgrid\NetworkMaps\Topology;
 
+use App\Models\Account;
 use Illuminate\Database\ConnectionInterface;
 use InvalidArgumentException;
 
@@ -52,7 +53,7 @@ final class TopologyStore
                 throw new InvalidArgumentException('Equipment type cannot be changed.');
             }
             if ($kind === 'customer') {
-                if (! $account || ! $this->database->table('accounts')->where('id', $account)->whereNull('deleted_at')->exists()) {
+                if (! $account || ! Account::query()->whereKey($account)->exists()) {
                     throw new InvalidArgumentException('Choose an existing customer.');
                 }
                 $duplicate = $this->database->table('network_map_places')->where('account_id', $account);

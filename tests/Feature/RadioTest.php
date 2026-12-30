@@ -21,7 +21,7 @@ beforeEach(function () {
     $this->database = mapDatabase();
     fillFromFixture($this->database);
     $connection = $this->database->getConnection();
-    $connection->table('accounts')->insert([['id' => 3, 'fullname' => 'Demo Ravi', 'username' => 'demo.ravi'], ['id' => 4, 'fullname' => 'Demo Sana', 'username' => 'demo.sana']]);
+    $this->database->table('accounts')->insert([['id' => 3, 'fullname' => 'Demo Ravi', 'username' => 'demo.ravi'], ['id' => 4, 'fullname' => 'Demo Sana', 'username' => 'demo.sana']]);
     $this->store = new TopologyStore($connection);
     $this->joins = new JoinService($connection);
     $this->devices = new DeviceService($connection);

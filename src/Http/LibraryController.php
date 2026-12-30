@@ -24,7 +24,7 @@ final class LibraryController
         $content = (string) file_get_contents(__DIR__.'/../../resources/lib/'.$file);
         $headers = [
             'Content-Type' => $type.'; charset=utf-8',
-            'Cache-Control' => 'public, max-age=31536000, immutable',
+            'Cache-Control' => 'private, max-age=31536000, immutable',
             'Vary' => 'Accept-Encoding',
             'X-Content-Type-Options' => 'nosniff',
         ];

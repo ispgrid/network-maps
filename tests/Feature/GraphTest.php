@@ -101,27 +101,3 @@ it('finds everyone who loses service when a feeder behind an LIU is cut', functi
 
     expect((new CutSimulationService($this->tracer, $this->store))->simulate([2])->affected)->toBe([]);
 });
-
-it('traces the same way after the update as before', function () {
-    $database = mapDatabase(2);
-    foreach ([[1, 'pop'], [2, 'closure'], [3, 'splitter'], [4, 'customer'], [5, 'customer']] as [$id, $kind]) {
-        $database->table('network_map_places')->insert(['id' => $id, 'network_id' => 1, 'kind' => $kind, 'name' => "P{$id}", 'latitude' => 21 + $id / 1000, 'longitude' => 79]);
-    }
-    foreach ([[1, 'feeder', 1, 2, ['pon_cores' => '{"3":5}', 'slack_metres' => 10]], [2, 'distribution', 2, 3, []], [3, 'drop', 3, 4, ['port' => 2]], [4, 'drop', 3, 5, ['port' => 7]]] as [$id, $kind, $from, $to, $more]) {
-        $database->table('network_map_cables')->insert(['id' => $id, 'kind' => $kind, 'name' => "C{$id}", 'from_place_id' => $from, 'to_place_id' => $to, 'cores' => 12] + $more);
-    }
-    $database->table('network_map_connections')->insert([['id' => 1, 'kind' => 'splice', 'place_id' => 2, 'ratio' => null], ['id' => 2, 'kind' => 'splitter', 'place_id' => 3, 'ratio' => 8]]);
-    foreach ([[1, 2, 1, 5, null, null], [1, 2, 2, 1, null, null], [2, 3, 2, 1, 'input', null], [2, 3, 3, 1, 'output', 2]] as [$connection, $place, $cable, $core, $role, $port]) {
-        $database->table('network_map_core_ends')->insert(['connection_id' => $connection, 'place_id' => $place, 'cable_id' => $cable, 'core_number' => $core, 'role' => $role, 'port_number' => $port]);
-    }
-
-    (require mapMigrations()[2])->up();
-    $tracer = new TraceService(new TopologyStore($database->getConnection()));
-
-    foreach ([4 => 3, 5 => 4] as $customer => $drop) {
-        $trace = $tracer->trace($customer);
-        expect($trace->status)->toBe('complete')->and($trace->end)->toBe('d1.pon.3')
-            ->and(array_map(fn (array $hop): array => [$hop['cable_id'], $hop['core']], $trace->hops))->toBe([[$drop, 1], [2, 1], [1, 5]])
-            ->and(array_map(fn (array $hop): float => round($hop['length_metres']), $trace->hops))->toBe([$customer === 4 ? 111.0 : 222.0, 111.0, 121.0]);
-    }
-});

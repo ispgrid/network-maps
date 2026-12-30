@@ -20,7 +20,7 @@ it('sends every library the page asks for, with its licence beside it', function
             ->and($response->getContent())->toBe(file_get_contents($folder.'lib/'.$file))
             ->and($response->headers->get('Content-Type'))->toBe($type.'; charset=utf-8')
             ->and($response->headers->get('X-Content-Type-Options'))->toBe('nosniff')
-            ->and($response->headers->get('Cache-Control'))->toContain('max-age=31536000')->toContain('immutable')
+            ->and($response->headers->get('Cache-Control'))->toContain('private')->toContain('max-age=31536000')->toContain('immutable')
             ->and($file)->toMatch('/-\d+\.\d+\.\d+\.(js|css)$/');
     }
     foreach (['leaflet', 'maplibre-gl', 'maplibre-gl-leaflet'] as $name) {

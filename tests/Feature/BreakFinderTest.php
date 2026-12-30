@@ -60,7 +60,7 @@ beforeEach(function () {
         ($this->join)($this->box, "s{$this->one}.3", "s{$this->two}.in");
         $this->homes = $this->drops = [];
         foreach ([[1050, "s{$this->one}.1"], [1100, "s{$this->one}.2"], [1200, "s{$this->two}.1"]] as $i => [$metres, $port]) {
-            $connection->table('accounts')->insert(['id' => $i + 1, 'fullname' => "Demo $i", 'username' => "demo.$i"]);
+            $this->database->table('accounts')->insert(['id' => $i + 1, 'fullname' => "Demo $i", 'username' => "demo.$i"]);
             $this->homes[] = $home = ($this->place)('customer', "Demo $i", $metres, ['account_id' => $i + 1]);
             $this->drops[] = $drop = ($this->cable)($this->box, $home, ['kind' => 'drop', 'cores' => 1]);
             ($this->join)($this->box, "c$drop.1", $port);

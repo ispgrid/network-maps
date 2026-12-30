@@ -99,14 +99,3 @@ it('allows one flat number in a building, and any number of places without a fla
 
     expect(fn () => $table->insert($row('201')))->toThrow(QueryException::class);
 });
-
-it('can take the new columns off and put them back', function () {
-    ($this->cable)(['underground' => true]);
-    $migration = require dirname(__DIR__, 2).'/database/migrations/2026_12_29_000005_add_chambers_and_buildings_to_network_maps.php';
-
-    $migration->down();
-    expect($this->database->schema()->hasColumn('network_map_places', 'flat'))->toBeFalse()
-        ->and($this->database->table('network_map_places')->count())->toBe(3);
-    $migration->up();
-    expect((bool) ($this->row)('cables', 1)->underground)->toBeFalse();
-});

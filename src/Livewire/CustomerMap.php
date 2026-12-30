@@ -6,6 +6,7 @@ use App\Livewire\Concerns\AuthorizesEveryRequest;
 use App\Models\Account;
 use Illuminate\Contracts\View\View;
 use Ispgrid\NetworkMaps\Abilities;
+use Ispgrid\NetworkMaps\MapDatabase;
 use Livewire\Attributes\Locked;
 use Livewire\Component;
 
@@ -31,7 +32,7 @@ final class CustomerMap extends Component
     public function render(): View
     {
         $account = Account::query()->findOrFail($this->accountId);
-        $place = app('db')->table('network_map_places')->where('account_id', $account->id)->first(['latitude', 'longitude']);
+        $place = MapDatabase::connection()->table('network_map_places')->where('account_id', $account->id)->first(['latitude', 'longitude']);
 
         return view('network-maps::customer-map', ['place' => $place]);
     }
