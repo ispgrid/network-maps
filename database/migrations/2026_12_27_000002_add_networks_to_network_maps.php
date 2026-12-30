@@ -9,6 +9,11 @@ return new class extends Migration
 {
     public function up(): void
     {
+        // Already there in a map that was kept, see the first migration.
+        if (Schema::hasColumn('network_map_places', 'network_id')) {
+            return;
+        }
+
         Schema::create('network_map_networks', function (Blueprint $table): void {
             $table->id();
             $table->string('name', 120)->unique();

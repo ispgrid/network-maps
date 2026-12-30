@@ -8,6 +8,11 @@ return new class extends Migration
 {
     public function up(): void
     {
+        // Already there in a map that was kept, see the first migration.
+        if (Schema::hasColumn('network_map_places', 'flat')) {
+            return;
+        }
+
         Schema::table('network_map_cables', function (Blueprint $table): void {
             $table->boolean('underground')->default(false);
         });

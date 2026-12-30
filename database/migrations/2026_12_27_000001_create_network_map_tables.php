@@ -2,14 +2,23 @@
 
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Storage;
 
 return new class extends Migration
 {
     public function up(): void
     {
-        // ISPGrid's "addon remove --delete-data" forgets this migration but cannot drop tables, as they are in its own
-        // database. Installing again starts fresh, so what is left of the old map goes first.
+        // ISPGrid can forget that this ran while the map is still there: after a restore of a backup from before the
+        // add-on was installed, and after "addon remove --delete-data". A map with anything in it is always kept, and
+        // the migrations after this one only add what it misses. "network-maps:erase" is the way to delete it.
+        if ($this->holdsAMap()) {
+            $this->letGoOfWhatIsMissing();
+
+            return;
+        }
+
         Schema::withoutForeignKeyConstraints(function (): void {
             foreach (['photos', 'core_ends', 'devices', 'connections', 'waypoints', 'cables', 'places', 'networks'] as $table) {
                 Schema::dropIfExists("network_map_$table");
@@ -81,6 +90,31 @@ return new class extends Migration
             $table->unique(['place_id', 'cable_id', 'core_number']);
             $table->unique(['connection_id', 'port_number']);
         });
+    }
+
+    private function holdsAMap(): bool
+    {
+        foreach (['places', 'cables'] as $table) {
+            if (Schema::hasTable("network_map_$table") && DB::table("network_map_$table")->exists()) {
+                return true;
+            }
+        }
+
+        return Schema::hasTable('network_map_networks') && DB::table('network_map_networks')->where('name', '!=', 'Main network')->exists();
+    }
+
+    /** A restored backup can be without newer customers and staff. Their numbers are used again, so the map must not hold on to them. */
+    private function letGoOfWhatIsMissing(): void
+    {
+        DB::table('network_map_places')->whereNotNull('account_id')->whereNotIn('account_id', DB::table('accounts')->select('id'))->update(['account_id' => null]);
+        if (! Schema::hasTable('network_map_photos')) {
+            return;
+        }
+        DB::table('network_map_photos')->whereNotNull('added_by')->whereNotIn('added_by', DB::table('users')->select('id'))->update(['added_by' => null]);
+        // "--delete-data" deletes the files.
+        if (! Storage::disk('addons')->directoryExists('network-maps/photos')) {
+            DB::table('network_map_photos')->delete();
+        }
     }
 
     public function down(): void
