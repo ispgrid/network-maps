@@ -92,13 +92,21 @@ sudo runuser -u ispgrid -- php /opt/ispgrid/artisan network-maps:erase
 
 ### From v0.1 to v0.2
 
-Up to v0.1.1 the map was in ISPGrid's own database. The update copies it to the new one, compares every row, and only then uses it. If anything differs, the update stops and the old map stays as it was. The old tables are left as a backup, and **`--delete-data` does not delete that old copy**. When you have seen that your map is complete, delete it with:
+Up to v0.1.1 the map was in ISPGrid's own database. The update copies it to the new one, compares every row, and only then uses it. The old map is not changed.
+
+If the copy fails, for example because the disk is full, the update stops and ISPGrid's panel stays in maintenance. Customers stay online. Solve the cause and run `sudo ispgrid addon update` again, or go back to the old version with its map:
+
+```sh
+sudo ispgrid addon add ispgrid/network-maps@v0.1.1 --allow-unlisted
+```
+
+The old tables are left as a backup, and **`--delete-data` does not delete that old copy**. When you have seen that your map is complete, delete it with:
 
 ```sh
 sudo runuser -u ispgrid -- php /opt/ispgrid/artisan network-maps:delete-old-copy
 ```
 
-Do not go back to v0.1 after the update: it would show the old copy, without your later changes.
+Do not go back to v0.1 after an update that worked: it would show the old copy, without your later changes.
 
 ### What it stores and logs
 
