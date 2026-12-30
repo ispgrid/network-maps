@@ -79,10 +79,19 @@ The panel's own server sends the map code. Only the background map comes from ou
 ```sh
 sudo ispgrid addon update                                      # the newest version
 sudo ispgrid addon remove ispgrid/network-maps                 # keeps the map for when you install it again
-sudo ispgrid addon remove ispgrid/network-maps --delete-data   # deletes the photos, and the map when you install it again
+sudo ispgrid addon remove ispgrid/network-maps --delete-data   # deletes the photos only, the map stays
 ```
 
-ISPGrid's nightly backup holds the map and its photos (`radius-*.sql.gz` and `files-network-maps-*.tgz`), and restoring them is part of ISPGrid's own restore steps. After `--delete-data` the map tables stay in the database, unused, until the add-on is installed again; it then clears them and starts fresh.
+Installing never deletes a map: if one is there, it comes back. **`--delete-data` does not delete the map either**, because its tables are in ISPGrid's own database. To delete the map for good, erase it first, while the add-on is still installed, and then remove the add-on:
+
+```sh
+sudo runuser -u ispgrid -- php /opt/ispgrid/artisan network-maps:erase   # asks first, then deletes the map, notes and photos
+sudo ispgrid addon remove ispgrid/network-maps --delete-data
+```
+
+ISPGrid's nightly backup holds the map and its photos (`radius-*.sql.gz` and `files-network-maps-*.tgz`), and restoring them is part of ISPGrid's own restore steps. A backup keeps the erased map until ISPGrid deletes that backup. After restoring a backup from before you installed the add-on, the map is kept; customers that the backup does not have show as "Customer unavailable".
+
+`network-maps:clean-photos`, run the same way, deletes photo files that no longer belong to anything on the map, for example after the server stopped halfway through a change. It asks first.
 
 ## Development
 
@@ -98,7 +107,7 @@ A POP holds OLTs, LIUs and switches, each with a rack label. A core goes to an L
 
 With a reading from an OTDR, Breaks shows where to look: choose the place, the core and the metres, and the map marks the spot and the stretch around it. Readings are taken to be 3 to 8% off. Directions open Google Maps with the coordinates of the spot; nothing else is sent.
 
-Every place and cable can have a note and up to ten photos. The browser makes a photo smaller before it is sent, and leaves out the location that a phone hides in it. Photos open only for staff who may see the map, and photos of a customer or their drop only for staff who may see customers.
+Every place and cable can have a note and up to ten photos. The browser makes a photo smaller before it is sent, and leaves out the location that a phone hides in it. The server saves only the picture itself, so the location cannot come along another way. Photos open only for staff who may see the map, and photos of a customer or their drop only for staff who may see customers.
 
 Underground chambers work like poles: cables pass through them, closures and splitter boxes sit in them, and spare cable can be recorded at both. A cable can be marked as underground.
 

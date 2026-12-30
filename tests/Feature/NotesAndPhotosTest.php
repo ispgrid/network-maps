@@ -2,8 +2,10 @@
 
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Auth\Access\Response;
+use Illuminate\Console\Command;
 use Illuminate\Contracts\Auth\Access\Gate;
 use Illuminate\Contracts\Auth\Factory;
+use Illuminate\Events\Dispatcher;
 use Illuminate\Filesystem\Filesystem;
 use Illuminate\Filesystem\FilesystemManager;
 use Illuminate\Foundation\Application;
@@ -11,14 +13,18 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Facade;
 use Illuminate\Translation\ArrayLoader;
 use Illuminate\Translation\Translator;
+use Ispgrid\NetworkMaps\Console\CleanPhotosCommand;
+use Ispgrid\NetworkMaps\Console\EraseCommand;
 use Ispgrid\NetworkMaps\Http\PhotoController;
 use Ispgrid\NetworkMaps\Livewire\MapPage;
 use Ispgrid\NetworkMaps\Topology\CableCutInService;
+use Ispgrid\NetworkMaps\Topology\MapEraser;
 use Ispgrid\NetworkMaps\Topology\MapQuery;
 use Ispgrid\NetworkMaps\Topology\PhotoStore;
 use Ispgrid\NetworkMaps\Topology\StaleTopology;
 use Ispgrid\NetworkMaps\Topology\TopologyStore;
 use Ispgrid\NetworkMaps\Topology\TraceService;
+use Symfony\Component\Console\Tester\CommandTester;
 
 require_once __DIR__.'/../support.php';
 
@@ -115,7 +121,7 @@ it('accepts JPEG, PNG and WebP by content', function (string $type) {
 
     expect($photo)->toBe(['id' => (int) $row->id, 'place_id' => 2, 'cable_id' => null])
         ->and($row->path)->toMatch("#^network-maps/photos/[A-Za-z0-9]{40}\\.$type$#")
-        ->and($this->disk->get($row->path))->toBe(base64_decode(PICTURES[$type]))
+        ->and(array_slice(getimagesizefromstring($this->disk->get($row->path)), 0, 3))->toBe(array_slice(getimagesizefromstring(base64_decode(PICTURES[$type])), 0, 3))
         ->and((int) $row->added_by)->toBe(1)->and($row->created_at)->not->toBeNull();
 })->with(['jpg', 'png', 'webp']);
 
@@ -219,4 +225,111 @@ it('moves the note and photos of a loose end to the equipment that takes its pla
     $closure = $this->store->savePlace(['kind' => 'closure', 'name' => 'JC-9', 'latitude' => 21, 'longitude' => 79, 'mounted_on_id' => $pole]);
 
     expect($closure['notes'])->toBe('Coil tied to the pole')->and((int) ($this->table)('photos')->value('place_id'))->toBe((int) $closure['id']);
+});
+
+it('takes the hidden location out of a photo, also when the page did not', function (string $type) {
+    // Exif with one GPS field, as a phone writes it.
+    $exif = "II*\0".pack('VvvvVVV', 8, 1, 0x8825, 4, 1, 26, 0).pack('vvvV', 1, 1, 2, 2)."N\0\0\0".pack('V', 0);
+    $plain = base64_decode(PICTURES[$type]);
+    $chunk = fn (string $name, string $data): string => pack('N', strlen($data)).$name.$data.pack('N', crc32($name.$data));
+    $content = match ($type) {
+        'jpg' => substr($plain, 0, 2)."\xFF\xE1".pack('n', strlen($exif) + 8)."Exif\0\0".$exif.substr($plain, 2),
+        'png' => substr($plain, 0, 33).$chunk('eXIf', $exif).substr($plain, 33),
+        'webp' => 'RIFF'.pack('V', 4 + 18 + strlen($plain) - 12 + 8 + strlen($exif)).'WEBPVP8X'.pack('V', 10)."\x08\0\0\0\1\0\0\1\0\0".substr($plain, 12).'EXIF'.pack('V', strlen($exif)).$exif,
+    };
+    expect($content)->toContain($exif)->and(getimagesizefromstring($content)[0])->toBe(2);
+
+    $photo = $this->photos->add('place', 2, ($this->picture)($content), 1);
+
+    $kept = $this->disk->get(($this->table)('photos')->find($photo['id'])->path);
+    expect($kept)->not->toContain($exif)->not->toContain('Exif')->not->toContain('eXIf')->not->toContain('EXIF')
+        ->and(getimagesizefromstring($kept)[0])->toBe(2);
+})->with(['jpg', 'png', 'webp']);
+
+it('refuses a photo that cannot be read and one with too many pixels', function () {
+    $broken = substr(base64_decode(PICTURES['png']), 0, 40);
+    expect(fn () => $this->photos->add('place', 2, ($this->picture)($broken), 1))->toThrow(InvalidArgumentException::class, 'This photo cannot be read. Try another one.');
+
+    $huge = substr_replace(base64_decode(PICTURES['png']), pack('NN', 5000, 5000), 16, 8);
+    expect(fn () => $this->photos->add('place', 2, ($this->picture)($huge), 1))->toThrow(InvalidArgumentException::class, 'This photo is too large. Make it smaller first.')
+        ->and($this->disk->allFiles())->toBe([])->and(($this->table)('photos')->count())->toBe(0);
+});
+
+it('holds the place or cable from before it lists the photos until it is gone', function (string $type, int $id) {
+    // A photo that someone adds at the same time then waits, and finds nothing to belong to.
+    $this->photos->add($type, $id, ($this->picture)(), 1);
+    $log = [];
+    $connection = $this->database->getConnection();
+    $connection->setEventDispatcher(new Dispatcher);
+    $connection->listen(function ($query) use (&$log, $connection): void {
+        $log[] = [$connection->transactionLevel(), $query->sql];
+    });
+
+    $this->photos->deleting($type, $id, function () use (&$log): void {
+        $log[] = [$this->database->getConnection()->transactionLevel(), 'delete'];
+        expect($this->disk->allFiles())->toHaveCount(1);
+    });
+
+    expect(array_column($log, 0))->toBe([1, 1, 1])
+        ->and($log[0][1])->toContain("network_map_{$type}s")->and($log[1][1])->toContain('network_map_photos')->and($log[2][1])->toBe('delete')
+        ->and($this->disk->allFiles())->toBe([]);
+})->with([['place', 2], ['cable', 3]]);
+
+it('finds the files that no photo uses, but not one that is being added', function () {
+    $this->photos->add('place', 2, ($this->picture)(), 1);
+    $this->disk->put('network-maps/photos/old.jpg', 'x');
+    $this->disk->put('network-maps/photos/new.jpg', 'x');
+    $this->disk->put('documents/1.jpg', 'x');
+    touch($this->folder.'/network-maps/photos/old.jpg', time() - 7200);
+    touch($this->disk->path(($this->table)('photos')->value('path')), time() - 7200);
+
+    expect($this->photos->leftovers())->toBe(['network-maps/photos/old.jpg']);
+
+    $this->photos->removeLeftovers($this->photos->leftovers());
+    expect($this->photos->leftovers())->toBe([])->and($this->disk->allFiles())->toHaveCount(3)->and($this->disk->exists('documents/1.jpg'))->toBeTrue();
+});
+
+it('erases the whole map with its photos at once and leaves the rest', function () {
+    $this->photos->add('place', 2, ($this->picture)(), 1);
+    $this->disk->put('network-maps/photos/old.jpg', 'x');
+    $this->disk->put('documents/1.jpg', 'x');
+    ($this->table)('places')->where('id', 3)->update(['mounted_on_id' => 1]);
+    $accounts = $this->database->table('accounts')->count();
+    $eraser = new MapEraser($this->database->getConnection(), $this->disk);
+    expect($eraser->counts())->toBe(['places' => ($this->table)('places')->count(), 'cables' => ($this->table)('cables')->count(), 'photos' => 1]);
+
+    $eraser->erase();
+
+    foreach (['places', 'cables', 'waypoints', 'connections', 'core_ends', 'devices', 'photos'] as $name) {
+        expect(($this->table)($name)->count())->toBe(0);
+    }
+    expect(($this->table)('networks')->pluck('name')->all())->toBe(['Main network'])
+        ->and($this->disk->allFiles())->toBe(['documents/1.jpg'])
+        ->and($this->database->table('accounts')->count())->toBe($accounts);
+});
+
+it('asks before it erases the map or old photo files, and a no deletes nothing', function () {
+    $this->photos->add('place', 2, ($this->picture)(), 1);
+    $this->disk->put('network-maps/photos/old.jpg', 'x');
+    touch($this->folder.'/network-maps/photos/old.jpg', time() - 7200);
+    $app = Application::getInstance();
+    $app->instance(MapEraser::class, new MapEraser($this->database->getConnection(), $this->disk));
+    $app->instance(PhotoStore::class, $this->photos);
+    $run = function (Command $command, string $answer, array $options = []) use ($app): array {
+        $command->setLaravel($app);
+        $tester = new CommandTester($command);
+        $tester->setInputs([$answer]);
+
+        return [$tester->execute($options), $tester->getDisplay()];
+    };
+    $places = ($this->table)('places')->count();
+
+    [$code, $said] = $run(new EraseCommand, 'no');
+    expect($code)->toBe(1)->and($said)->toContain("$places places")->toContain('1 photos')->toContain('Nothing was deleted.');
+    expect($run(new CleanPhotosCommand, 'no')[0])->toBe(1)->and($this->disk->allFiles())->toHaveCount(2)->and(($this->table)('places')->count())->toBe($places);
+
+    expect($run(new CleanPhotosCommand, 'yes')[0])->toBe(0)->and($this->disk->allFiles())->toHaveCount(1)
+        ->and($run(new CleanPhotosCommand, '')[1])->toContain('Every photo file belongs to something on the map.');
+
+    expect($run(new EraseCommand, '', ['--force' => true])[0])->toBe(0)->and($this->disk->allFiles())->toBe([])->and(($this->table)('places')->count())->toBe(0);
 });

@@ -9,12 +9,15 @@ use App\Support\Navigation\Navigation;
 use App\Support\Navigation\NavItem;
 use App\Support\Permissions;
 use Illuminate\Support\ServiceProvider;
+use Ispgrid\NetworkMaps\Console\CleanPhotosCommand;
+use Ispgrid\NetworkMaps\Console\EraseCommand;
 use Ispgrid\NetworkMaps\Livewire\CustomerMap;
 use Ispgrid\NetworkMaps\Livewire\MapPage;
 use Ispgrid\NetworkMaps\Topology\BuildingService;
 use Ispgrid\NetworkMaps\Topology\CableCutInService;
 use Ispgrid\NetworkMaps\Topology\DeviceService;
 use Ispgrid\NetworkMaps\Topology\JoinService;
+use Ispgrid\NetworkMaps\Topology\MapEraser;
 use Ispgrid\NetworkMaps\Topology\MapQuery;
 use Ispgrid\NetworkMaps\Topology\NetworkStore;
 use Ispgrid\NetworkMaps\Topology\PhotoStore;
@@ -36,11 +39,15 @@ class NetworkMapsServiceProvider extends ServiceProvider
         $this->app->bind(SplitterService::class, fn ($app): SplitterService => new SplitterService($app['db']->connection()));
         $this->app->bind(BuildingService::class, fn ($app): BuildingService => new BuildingService($app['db']->connection()));
         $this->app->bind(PhotoStore::class, fn ($app): PhotoStore => new PhotoStore($app['db']->connection(), $app['filesystem']->disk('addons')));
+        $this->app->bind(MapEraser::class, fn ($app): MapEraser => new MapEraser($app['db']->connection(), $app['filesystem']->disk('addons')));
         $this->app->bind(CableCutInService::class, fn ($app): CableCutInService => new CableCutInService($app['db']->connection()));
     }
 
     public function boot(): void
     {
+        if ($this->app->runningInConsole()) {
+            $this->commands([EraseCommand::class, CleanPhotosCommand::class]);
+        }
         $this->loadMigrationsFrom(__DIR__.'/../database/migrations');
         $this->loadRoutesFrom(__DIR__.'/../routes/web.php');
         $this->loadViewsFrom(__DIR__.'/../resources/views', 'network-maps');
